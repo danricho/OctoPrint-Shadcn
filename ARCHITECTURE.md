@@ -72,9 +72,11 @@ flowchart LR
 | `static/js/files.js`          | File browser                                                  |
 | `static/js/plugins.js`        | Plugin installation from a file through Plugin Manager        |
 | `static/js/updates.js`        | Update notice and installation through Software Update        |
+| `static/js/changelog.js`      | Shows the changelog in a drawer                               |
 | `static/js/webcam.js`         | Video streams                                                 |
 | `static/js/chart.js`          | Temperature chart                                             |
 | `static/js/gcode.js`          | G-code viewer around the bundled engine                       |
+| `static/CHANGELOG.md`         | Changelog, kept here so that it is installed with the plugin  |
 | `static/css/app.css`          | Layout; the Basecoat bundle has no Tailwind utilities         |
 
 Paths are relative to `octoprint_shadcn/`.

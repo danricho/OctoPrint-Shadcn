@@ -400,7 +400,7 @@
             <a class="btn" data-variant="secondary" href="{{ url_for('index') }}?ui=standard">Switch to standard interface</a>
           </section>
         </article>
-        <p class="muted centered"><a class="text-link" href="https://octoprint.org" target="_blank" rel="noopener">OctoPrint {{ version.display|e }}</a> · <a class="text-link" href="{{ github_url|e }}" target="_blank" rel="noopener">Shadcn UI {{ shadcn_version|e }}</a></p>
+        <p class="muted centered"><a class="text-link" href="https://octoprint.org" target="_blank" rel="noopener">OctoPrint {{ version.display|e }}</a> · <a class="text-link" href="{{ github_url|e }}" target="_blank" rel="noopener">Shadcn UI {{ shadcn_version|e }}</a> · <button type="button" class="text-link" id="changelog-open">Changelog</button></p>
       </section>
 
       <!-- Terminal -->
@@ -496,6 +496,16 @@
       </div>
     </dialog>
 
+    <dialog class="drawer" id="changelog-drawer" aria-labelledby="changelog-title">
+      <div>
+        <header><h2 id="changelog-title">Changelog</h2></header>
+        <div class="drawer-body changelog" id="changelog-content"></div>
+        <footer>
+          <button type="button" class="btn" data-variant="outline" id="changelog-close">Close</button>
+        </footer>
+      </div>
+    </dialog>
+
     <dialog class="drawer" id="heater-drawer" aria-labelledby="heater-title">
       <form id="heater-form">
         <header>
@@ -533,6 +543,7 @@
           ],
           worker: {{ url_for("plugin.gcodeviewer.static", filename="js/viewer/worker.js")|tojson }}
         }{% else %}null{% endif %},
+        changelogUrl: {{ (url_for(asset, filename="CHANGELOG.md") ~ "?v=" ~ asset_hash)|tojson }},
         extensions: {{ supportedExtensions|tojson }}
       };
     </script>
@@ -542,7 +553,7 @@
     {% assets "js_client_core" %}
       <script src="{{ ASSET_URL }}"></script>
     {% endassets %}
-    {% for file in ["vendor/basecoat/basecoat.min.js", "vendor/basecoat/toast.min.js", "vendor/basecoat/drawer.min.js", "vendor/basecoat/range.min.js", "js/util.js", "js/webcam.js", "js/chart.js", "js/gcode.js", "js/files.js", "js/plugins.js", "js/updates.js", "js/app.js"] %}
+    {% for file in ["vendor/basecoat/basecoat.min.js", "vendor/basecoat/toast.min.js", "vendor/basecoat/drawer.min.js", "vendor/basecoat/range.min.js", "js/util.js", "js/webcam.js", "js/chart.js", "js/gcode.js", "js/files.js", "js/plugins.js", "js/updates.js", "js/changelog.js", "js/app.js"] %}
       <script src="{{ url_for(asset, filename=file) }}?v={{ asset_hash }}"></script>
     {% endfor %}
   </body>

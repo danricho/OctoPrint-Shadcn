@@ -2,6 +2,13 @@
 
 Newest version first. Version numbers match `pyproject.toml`.
 
+## 1.0.1 - 2026-12-26
+
+### Added
+
+- The changelog can be read on the More screen, linked next to the version number.
+- The README says that the plugin was developed with AI assistance.
+
 ## 1.0.0 - 2026-12-25
 
 First public release.
@@ -18,4 +25,4 @@ First public release.
   Manager.
 - Switching between this and the standard interface, remembered per device.
 
-See [Limitations](README.md#limitations) for what still needs the standard interface.
+See [Limitations](../../README.md#limitations) for what still needs the standard interface.

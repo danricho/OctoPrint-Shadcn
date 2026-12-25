@@ -16,7 +16,7 @@ interface stays installed and is one tap away.
 - **G-code:** the current layer drawn live as it prints, with layer and progress sliders, pinch
   zoom, and the view options of the standard viewer.
 - **Files:** browse, search, upload, print, load, download, delete.
-- **More:** updates of this plugin, printer connection, terminal, system commands, plugin
+- **More:** updates and changelog of this plugin, printer connection, terminal, system commands, plugin
   installation from a zip, theme, login, interface switch.
 - **Large windows:** two or three screens side by side. Arrows at the sides, the bottom bar or a
   trackpad move by one screen.
@@ -132,7 +132,13 @@ npx prettier --check octoprint_shadcn/static
 ```
 
 There is no build step. See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and
-[CHANGELOG.md](CHANGELOG.md) for the changes in each version.
+[CHANGELOG.md](octoprint_shadcn/static/CHANGELOG.md) for the changes in each version.
+
+## AI assistance
+
+This plugin was developed with the assistance of AI (Anthropic's Claude), which was used for the
+code, the tests and the documentation. Please report anything that does not work as described in
+the [issues](https://github.com/danricho/OctoPrint-Shadcn/issues).
 
 ## Licence
 
