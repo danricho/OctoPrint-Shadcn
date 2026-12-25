@@ -1,0 +1,5 @@
+{
+  "printWidth": 90,
+  "tabWidth": 2,
+  "overrides": [{ "files": "*.jinja2", "options": { "parser": "html" } }]
+}

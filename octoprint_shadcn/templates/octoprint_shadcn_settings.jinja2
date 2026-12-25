@@ -1,0 +1,25 @@
+<h3>Shadcn UI</h3>
+<form class="form-horizontal" onsubmit="return false;">
+  <div class="control-group">
+    <label class="control-label" for="settings-shadcn-default-mode">
+      Use mobile interface
+    </label>
+    <div class="controls">
+      <select
+        id="settings-shadcn-default-mode"
+        data-bind="value: settings.plugins.octoprint_shadcn.default_mode"
+      >
+        <option value="auto">On phones only</option>
+        <option value="always">On every device</option>
+        <option value="never">Never</option>
+      </select>
+      <span class="help-block">
+        Applies to devices that have not picked an interface yet. Switching from the
+        navigation bar or the mobile menu is remembered per device.
+      </span>
+    </div>
+  </div>
+</form>
+<p>
+  <a class="btn" href="{{ url_for('index') }}?ui=mobile">Open the mobile interface</a>
+</p>

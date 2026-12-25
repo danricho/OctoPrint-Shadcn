@@ -1,0 +1,6 @@
+include README.md
+include CHANGELOG.md
+include ARCHITECTURE.md
+include LICENSE
+recursive-include octoprint_shadcn/templates *
+recursive-include octoprint_shadcn/static *

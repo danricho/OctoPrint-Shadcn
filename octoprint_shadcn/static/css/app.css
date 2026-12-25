@@ -1,0 +1,962 @@
+/* Layout on top of the prebuilt Basecoat bundle, which ships no Tailwind utilities. */
+
+:root {
+  --font-sans: "Cairo", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Cairo", ui-sans-serif, system-ui, sans-serif;
+  --nav-height: 4rem;
+  --header-height: 3.25rem;
+  --touch-size: 2.75rem;
+  --series-tool0: #257de0;
+  --series-bed: #f47230;
+  --series-chamber: #00b894;
+  --series-tool1: #f2a600;
+  --series-tool2: #ee7fac;
+  --series-tool3: #008a17;
+  --series-other: #6a4ce2;
+}
+
+.dark {
+  --series-tool0: #338ced;
+  --series-bed: #e76624;
+  --series-chamber: #00a888;
+  --series-tool1: #d28e05;
+  --series-tool2: #e24d8b;
+  --series-tool3: #0aac23;
+  --series-other: #9887ef;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Basecoat scrolls smoothly, which turns small corrections by the browser into jumps. */
+html {
+  scroll-behavior: auto;
+}
+
+/* The page itself never scrolls, only main does. Safari's address bar then keeps its
+   size, so scrolling cannot change the room there is to scroll. */
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  overflow: hidden;
+  font-family: var(--font-sans);
+  background: var(--background);
+  color: var(--foreground);
+  overscroll-behavior-y: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Safari needs selection in fields, or typing in them fails. */
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+button,
+a {
+  touch-action: manipulation;
+}
+
+/* Touch-sized controls. 1rem text stops iOS from zooming into focused fields. */
+.btn {
+  min-height: var(--touch-size);
+}
+
+.btn[data-size="icon"] {
+  min-width: var(--touch-size);
+}
+
+.input:not([type="checkbox"]),
+.select,
+.field > input:not([type="range"]),
+.field > select {
+  min-height: var(--touch-size);
+  font-size: 1rem;
+}
+
+.icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.icon-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.muted {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.text-link {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.centered {
+  text-align: center;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Frame */
+
+.app-header {
+  z-index: 30;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  height: calc(var(--header-height) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 1rem 0;
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+}
+
+.app-header h1 {
+  font-size: 1.125rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connection-alert {
+  margin: 0.75rem 1rem 0;
+  width: auto;
+}
+
+.splash {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: 30vh 1rem 0;
+  text-align: center;
+}
+
+/* Live values change twice a second. Without scroll anchoring the browser does not move
+   the page to make up for them. */
+main {
+  flex: 1;
+  min-height: 0;
+  padding: 1rem max(1rem, (100% - 38rem) / 2) 1.5rem;
+  overflow: hidden auto;
+  overflow-anchor: none;
+  overscroll-behavior-y: contain;
+}
+
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.card {
+  --card-space: 1rem;
+  gap: var(--card-space);
+  padding-block: var(--card-space);
+}
+
+.card > header,
+.card > section {
+  padding-inline: var(--card-space);
+}
+
+.card > header > h2 {
+  overflow-wrap: anywhere;
+}
+
+.bottom-nav {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 30;
+  display: flex;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--background);
+  border-top: 1px solid var(--border);
+}
+
+.bottom-nav a {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: var(--nav-height);
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.nav-dot {
+  position: absolute;
+  top: 0.625rem;
+  left: calc(50% + 0.625rem);
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--series-tool0);
+}
+
+.bottom-nav a[aria-current="page"] {
+  color: var(--foreground);
+  font-weight: 700;
+  box-shadow: inset 0 2px 0 var(--primary);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.toolbar > .input:not([type="checkbox"]),
+.toolbar > .select {
+  flex: 1;
+  min-width: 0;
+}
+
+.button-row,
+.field-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.button-row > *,
+.field-row > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.notice {
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--radius);
+  background: var(--muted);
+  font-size: 0.875rem;
+}
+
+.menu-button {
+  justify-content: space-between;
+}
+
+.toaster {
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 0.5rem);
+}
+
+/* Radio buttons drawn as a segmented control */
+
+.segmented {
+  display: flex;
+  height: var(--touch-size);
+  padding: 0.25rem;
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--muted);
+}
+
+.segmented label {
+  flex: 1;
+  position: relative;
+}
+
+/* Taps count over the full height, including the padding around the labels. */
+.segmented input {
+  position: absolute;
+  inset: -0.25rem 0;
+  width: 100%;
+  height: var(--touch-size);
+  opacity: 0;
+}
+
+.segmented span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  border-radius: calc(var(--radius) - 4px);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.segmented input:checked + span {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+.segmented input:focus-visible + span {
+  outline: 2px solid var(--ring);
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+  font-size: 0.875rem;
+}
+
+/* Webcam */
+
+.webcam-slot:empty {
+  display: none;
+}
+
+.webcam-slot.is-sticky {
+  position: sticky;
+  top: -1rem;
+  z-index: 20;
+  margin: -1rem -1rem 0;
+}
+
+.webcam {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  background: #000;
+  color: #fff;
+}
+
+.is-sticky .webcam {
+  border-radius: 0;
+}
+
+.webcam-frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  max-height: 60dvh;
+  width: 100%;
+}
+
+/* Keep the jog buttons reachable below the pinned video. */
+.is-sticky .webcam-frame {
+  max-height: 38dvh;
+}
+
+/* Upright phones have room for a full-width 4:3 picture, without bars at the sides. */
+@media (orientation: portrait) {
+  .is-sticky .webcam-frame {
+    max-height: 50dvh;
+  }
+}
+
+.webcam-frame[data-ratio="4:3"] {
+  aspect-ratio: 4 / 3;
+}
+
+.webcam-frame[data-rotated="true"] {
+  aspect-ratio: 1;
+}
+
+.webcam-frame > :is(img, video) {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* A square box keeps rotated video inside the frame when max-height applies. */
+.webcam-frame[data-rotated="true"] > :is(img, video) {
+  width: auto;
+  aspect-ratio: 1;
+}
+
+.webcam-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  text-align: center;
+  font-size: 0.875rem;
+  pointer-events: none;
+}
+
+.webcam-message:empty {
+  display: none;
+}
+
+.webcam-actions {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  display: flex;
+  gap: 0.5rem;
+  opacity: 0.85;
+}
+
+.webcam-actions .select {
+  width: auto;
+  max-width: 10rem;
+  background-color: var(--secondary);
+  color: var(--secondary-foreground);
+}
+
+body.is-webcam-fullscreen :is(.app-header, .bottom-nav, .connection-alert) {
+  display: none;
+}
+
+body.is-webcam-fullscreen .webcam-slot {
+  z-index: 40;
+}
+
+body.is-webcam-fullscreen .webcam {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  border-radius: 0;
+}
+
+body.is-webcam-fullscreen .webcam-frame {
+  height: 100%;
+  max-height: none;
+  aspect-ratio: auto;
+}
+
+body.is-webcam-fullscreen .webcam-actions {
+  right: calc(0.75rem + env(safe-area-inset-right));
+  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+}
+
+/* Print summary over the full-screen video. Taps go through to the video. */
+.webcam-job {
+  display: none;
+}
+
+body.is-webcam-fullscreen .webcam-job {
+  position: absolute;
+  top: calc(0.75rem + env(safe-area-inset-top));
+  left: calc(0.75rem + env(safe-area-inset-left));
+  right: calc(0.75rem + env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  max-width: 40rem;
+  margin-inline: auto;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius);
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  pointer-events: none;
+}
+
+/* Fixed colors: the panel is dark in both themes. */
+.webcam-job .progress {
+  background: rgb(255 255 255 / 0.25);
+}
+
+.webcam-job .progress > span {
+  background: #fff;
+}
+
+.webcam-job-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.webcam-job-title > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.webcam-job-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  font-size: 0.8125rem;
+}
+
+/* Status */
+
+.progress-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.progress-value {
+  font-size: 2.25rem;
+  line-height: 1.2;
+  font-weight: 700;
+}
+
+.progress {
+  height: 0.625rem;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.5rem 1rem;
+}
+
+.facts dt {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.facts dd {
+  font-weight: 600;
+}
+
+.temperature-summary {
+  flex-direction: row;
+  flex-wrap: wrap;
+  padding: 1rem;
+}
+
+.temperature-summary > div {
+  flex: 1;
+  padding-inline: 0;
+  min-width: 6rem;
+}
+
+.temperature-summary strong {
+  display: block;
+  font-size: 1.25rem;
+}
+
+/* Files */
+
+.folder-up {
+  justify-content: flex-start;
+  overflow: hidden;
+}
+
+.file-list button {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.75rem;
+  padding: 0.5rem 0.25rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+.file-list button:active {
+  background: var(--muted);
+}
+
+.file-list img {
+  width: 2.75rem;
+  height: 2.75rem;
+  object-fit: contain;
+  border-radius: calc(var(--radius) - 4px);
+}
+
+.file-list .file-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex-shrink: 0;
+  border-radius: calc(var(--radius) - 4px);
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.file-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.file-text strong {
+  display: block;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-thumbnail {
+  max-height: 30dvh;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+/* Drawers */
+
+.drawer > * {
+  max-width: 40rem;
+  margin-inline: auto;
+  max-height: 90dvh;
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.drawer header h2 {
+  overflow-wrap: anywhere;
+}
+
+.drawer > * > header > h2 {
+  line-height: 1.4;
+}
+
+.drawer > * > footer {
+  display: flex;
+  flex-direction: column;
+}
+
+.drawer-body {
+  padding-inline: 1rem;
+}
+
+/* Control */
+
+.jog {
+  display: flex;
+  justify-content: center;
+  gap: 1.5rem;
+}
+
+.jog-pad {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, var(--touch-size));
+  grid-template-rows: repeat(3, var(--touch-size));
+  gap: 0.5rem;
+}
+
+.jog-y-plus {
+  grid-area: 1 / 2;
+}
+
+.jog-x-minus {
+  grid-area: 2 / 1;
+}
+
+.jog-home {
+  grid-area: 2 / 2;
+}
+
+.jog-x-plus {
+  grid-area: 2 / 3;
+}
+
+.jog-y-minus {
+  grid-area: 3 / 2;
+}
+
+.jog-label {
+  grid-area: 3 / 3;
+  place-self: end;
+}
+
+.jog-z {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--touch-size);
+  grid-template-rows: repeat(3, var(--touch-size));
+  gap: 0.5rem;
+  text-align: center;
+}
+
+.jog .btn {
+  height: 100%;
+  width: 100%;
+  padding: 0;
+}
+
+/* Temperatures */
+
+.heater-list button {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.5rem;
+  text-align: left;
+  font-size: 1rem;
+}
+
+.heater-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.heater-list strong {
+  margin-left: auto;
+  font-size: 1.25rem;
+}
+
+.heater-list .muted {
+  min-width: 4.5rem;
+  text-align: right;
+}
+
+.series-key {
+  width: 1rem;
+  height: 3px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.preset-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.preset-list:empty {
+  display: none;
+}
+
+.temperature-chart {
+  position: relative;
+}
+
+.temperature-chart svg {
+  width: 100%;
+  height: 12rem;
+  touch-action: pan-y;
+}
+
+.temperature-chart text {
+  fill: var(--muted-foreground);
+  font-size: 0.6875rem;
+}
+
+.temperature-chart .grid-line {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.temperature-chart .crosshair {
+  stroke: var(--muted-foreground);
+  stroke-width: 1;
+}
+
+.temperature-chart .series {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.temperature-chart .target {
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  opacity: 0.7;
+}
+
+.chart-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  min-height: 1.5rem;
+  font-size: 0.8125rem;
+}
+
+.chart-readout > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+/* G-code viewer */
+
+.gcode-expander {
+  display: block;
+  padding-block: 0;
+}
+
+.gcode-expander > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--touch-size);
+  padding: 0.5rem 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.gcode-expander > summary::-webkit-details-marker {
+  display: none;
+}
+
+.gcode-expander > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.gcode-expander > summary > .icon:last-child {
+  margin-left: auto;
+}
+
+.gcode-expander[open] > summary > .icon:last-child {
+  transform: rotate(180deg);
+}
+
+.gcode-expander > [data-gcode-slot] {
+  padding-inline: 0;
+}
+
+/* The expander already is a card, so the viewer inside it drops its own frame. */
+.gcode-expander .card {
+  padding-top: 0.25rem;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Dragging moves the drawing, so the frame leaves room to scroll the page beside it. */
+.gcode-frame {
+  position: relative;
+  width: min(100%, 65dvh);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* The viewer engine writes a fixed pixel size into the style attribute. */
+.gcode-frame canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  touch-action: none;
+}
+
+.gcode-overlay {
+  position: absolute;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  text-align: center;
+  background: var(--card);
+}
+
+.gcode-switch {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.25rem;
+}
+
+.gcode-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.375rem;
+}
+
+.gcode-facts dt {
+  color: var(--muted-foreground);
+}
+
+.gcode-facts dd {
+  font-weight: 600;
+  text-align: right;
+}
+
+/* Terminal */
+
+.view-terminal {
+  height: calc(
+    100dvh - var(--header-height) - var(--nav-height) - env(safe-area-inset-top) -
+      env(safe-area-inset-bottom) - 2.5rem
+  );
+}
+
+.terminal {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.is-forbidden {
+  display: none !important;
+}
+
+/* Screens side by side on large windows. app.js sets the class and --columns. */
+
+body.is-wide {
+  --slider-width: min(100vw - 7rem, 90rem);
+}
+
+.is-wide main {
+  display: flex;
+  width: var(--slider-width);
+  margin: 0 auto;
+  padding: 0;
+  overflow: auto hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.is-wide .view {
+  flex: 0 0 calc(100% / var(--columns));
+  height: auto;
+  min-width: 0;
+  padding: 1rem;
+  overflow-y: auto;
+  overflow-anchor: none;
+  scroll-snap-align: start;
+  scrollbar-width: thin;
+}
+
+/* Cards keep their height; the screen scrolls instead. */
+.is-wide .view:not(.view-terminal) > * {
+  flex-shrink: 0;
+}
+
+.is-wide .is-sticky .webcam-frame {
+  max-height: 50dvh;
+}
+
+.slide-button {
+  position: fixed;
+  top: 50%;
+  z-index: 30;
+  transform: translateY(-50%);
+}
+
+#slide-left {
+  left: calc((100vw - var(--slider-width)) / 2 - 3.125rem);
+}
+
+#slide-right {
+  right: calc((100vw - var(--slider-width)) / 2 - 3.125rem);
+}
+
+body.is-webcam-fullscreen .slide-button {
+  display: none;
+}

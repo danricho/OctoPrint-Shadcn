@@ -1,0 +1,1097 @@
+/* Navigation, live updates, and the status, control, temperature and more screens. */
+(function () {
+  "use strict";
+
+  const ui = window.shadcnUi;
+  const { state, byId, createElement } = ui;
+  const maxLogLines = 300;
+  // Milliseconds without a scroll event after which scrolling counts as finished.
+  const scrollPause = 200;
+  // Marlin adds these to its heating reports and OctoPrint takes them for sensors:
+  // W is the remaining hold time in seconds, E the number of the heating extruder.
+  const nonHeaterKeys = ["W", "E"];
+  const viewPermissions = {
+    files: "FILES_LIST",
+    control: "CONTROL",
+    gcode: "GCODE_VIEWER FILES_DOWNLOAD",
+    terminal: "MONITOR_TERMINAL",
+  };
+
+  let isSocketConnected = false;
+  let serverSignature = null;
+  let connectionOptions = null;
+  let editedHeater = null;
+  let lastRequirements = "";
+  let columns = 1;
+  let screens = ["status"];
+  let slideIndex = 0;
+  let slideTimer = null;
+  let isSliding = false;
+  let isTerminalOpen = false;
+  let scrollTimer = null;
+  let isRenderPending = false;
+  let isRestartExpected = false;
+  let totalHeight = null;
+  let totalHeightKey = null;
+
+  OctoPrint.options.baseurl = ui.config.baseUrl;
+  OctoPrint.options.apiVersion = "2.0.0";
+
+  // ~~ Navigation
+
+  // Screens side by side, or 1 for the phone layout. Phones held sideways are wide but
+  // too low for it.
+  function countColumns() {
+    if (!matchMedia("(min-width: 900px) and (min-height: 600px)").matches) return 1;
+    return matchMedia("(min-width: 1280px)").matches ? 3 : 2;
+  }
+
+  function isAllowed(name) {
+    const permission = viewPermissions[name];
+    return !permission || ui.hasPermissions(permission);
+  }
+
+  // Shows the screen named in the address. Side by side, it becomes the leftmost one, as
+  // far as enough screens follow it.
+  function showView(requested = window.location.hash.slice(1)) {
+    const names = [...document.querySelectorAll("[data-view]")]
+      .map((view) => view.dataset.view)
+      .filter(isAllowed);
+    const name = names.includes(requested) ? requested : "status";
+    const wasWide = columns > 1;
+    columns = countColumns();
+    const isWide = columns > 1;
+
+    // The terminal takes the place of the More screen until that is asked for again.
+    if (name === "terminal" || name === "more") isTerminalOpen = name === "terminal";
+    const unused = isTerminalOpen ? "more" : "terminal";
+    screens = isWide ? names.filter((item) => item !== unused) : [name];
+
+    document.querySelectorAll("[data-view]").forEach((view) => {
+      view.hidden = !screens.includes(view.dataset.view);
+    });
+    document.body.classList.toggle("is-wide", isWide);
+    byId("app").style.setProperty("--columns", columns);
+    if (isWide) {
+      slideTo(screens.indexOf(name), wasWide && state.views.length > 0);
+    } else if (wasWide || state.views[0] !== name) {
+      byId("app").scrollTop = 0;
+    }
+    showScreens(isWide ? slideIndex : 0, true);
+  }
+
+  // Marks the screens from the given position on as in sight, and wakes them up.
+  function showScreens(index, isForced) {
+    const views = screens.slice(index, index + columns);
+    const isNew = (name) =>
+      views.includes(name) && (isForced || !state.views.includes(name));
+    const showsFiles = isNew("files");
+    const showsMore = isNew("more");
+    state.views = views;
+
+    byId("bottom-nav")
+      .querySelectorAll("a")
+      .forEach((link) => {
+        const name = link.hash.slice(1);
+        const isCurrent =
+          views.includes(name) || (name === "more" && views.includes("terminal"));
+        if (isCurrent) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      });
+    byId("slide-left").hidden = columns === 1 || index <= 0;
+    byId("slide-right").hidden = columns === 1 || index + columns >= screens.length;
+
+    ui.webcam.showInCurrentView();
+    ui.gcode.showInCurrentView();
+    if (showsFiles) ui.files.show();
+    if (showsMore) loadMore();
+    render();
+  }
+
+  // ~~ Screens side by side
+
+  function getColumnWidth() {
+    return byId("app").clientWidth / columns || 1;
+  }
+
+  function slideTo(index, isSmooth) {
+    slideIndex = Math.max(0, Math.min(index, screens.length - columns));
+    const isAnimated =
+      isSmooth && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const left = slideIndex * getColumnWidth();
+    isSliding = isAnimated && Math.abs(byId("app").scrollLeft - left) > 1;
+    byId("app").scrollTo({ left, behavior: isAnimated ? "smooth" : "instant" });
+  }
+
+  function slideBy(step) {
+    slideTo(slideIndex + step, true);
+    settle();
+  }
+
+  // Shows the screens at the current position and keeps the address in step, so that
+  // reloading the page or narrowing the window returns to the leftmost one.
+  function settle() {
+    window.history.replaceState(null, "", `#${screens[slideIndex]}`);
+    showScreens(slideIndex, false);
+  }
+
+  // Follows scrolling by hand. A slide started by a button has announced its goal.
+  function handleSlide() {
+    if (columns === 1) return;
+    clearTimeout(slideTimer);
+    slideTimer = setTimeout(() => {
+      const distance = byId("app").scrollLeft - slideIndex * getColumnWidth();
+      // Moving the video or a busy browser can stop a slide halfway: continue it.
+      if (isSliding && Math.abs(distance) > 1) {
+        slideTo(slideIndex, true);
+        return;
+      }
+      isSliding = false;
+      followSlide();
+    }, 150);
+    if (!isSliding) followSlide();
+  }
+
+  function followSlide() {
+    const index = Math.round(byId("app").scrollLeft / getColumnWidth());
+    if (columns === 1 || index === slideIndex) return;
+    slideIndex = index;
+    settle();
+  }
+
+  function handleResize() {
+    if (countColumns() !== columns) showView();
+    else if (columns > 1) slideTo(slideIndex, false);
+  }
+
+  // ~~ Status
+
+  function renderHeader() {
+    const badge = byId("state-badge");
+    ui.setText(badge, isSocketConnected ? state.stateText || "Unknown" : "Offline");
+    let variant = "secondary";
+    if (state.flags.error || !isSocketConnected) variant = "destructive";
+    else if (ui.isBusy()) variant = "primary";
+    if (badge.dataset.variant !== variant) badge.dataset.variant = variant;
+  }
+
+  function hasActiveJob() {
+    return ui.isBusy() || Boolean(state.flags.paused);
+  }
+
+  // Fetches the model height from OctoPrint's file analysis, once per file.
+  async function loadTotalHeight() {
+    const file = state.job?.file;
+    const key = file?.path
+      ? JSON.stringify([file.origin, file.path, file.date, file.size])
+      : null;
+    if (key === totalHeightKey) return;
+    totalHeightKey = key;
+    totalHeight = null;
+    if (!key) return;
+    let height = null;
+    try {
+      const details = await OctoPrint.files.get(file.origin, file.path);
+      height = details?.gcodeAnalysis?.printingArea?.maxZ;
+    } catch (error) {
+      // Without the analysis only the current height is shown.
+    }
+    // Another file may have been selected in the meantime.
+    if (key !== totalHeightKey) return;
+    totalHeight = Number.isFinite(height) && height > 0 ? height : null;
+    render();
+  }
+
+  // Formats the last commanded Z position, followed by the model height if known.
+  function formatHeight() {
+    const trim = (value) => String(Number(value.toFixed(2)));
+    const current = Number.isFinite(state.currentZ) ? trim(state.currentZ) : "–";
+    if (totalHeight !== null) return `${current} / ${trim(totalHeight)} mm`;
+    return current === "–" ? current : `${current} mm`;
+  }
+
+  // Collects the texts shared by the status card and the full-screen video.
+  function getJobSummary() {
+    const { job, progress, flags } = state;
+    const percent = progress?.completion || 0;
+    const remaining = progress?.printTimeLeft;
+    return {
+      name: job?.file?.display || job?.file?.name || "",
+      percent,
+      percentText: `${percent.toFixed(percent < 10 ? 1 : 0)}%`,
+      elapsed: ui.formatDuration(progress?.printTime),
+      remaining: ui.formatDuration(remaining),
+      finish: remaining && !flags.paused ? `Done ${formatFinish(remaining)}` : "",
+      height: formatHeight(),
+    };
+  }
+
+  // Fills the panel over the full-screen video. CSS hides it outside full screen.
+  function renderVideoSummary() {
+    const hasJob = hasActiveJob();
+    ui.setHidden(byId("webcam-job"), !hasJob);
+    if (!hasJob) return;
+    const summary = getJobSummary();
+    ui.setText(byId("webcam-job-name"), summary.name);
+    ui.setText(byId("webcam-job-percent"), summary.percentText);
+    ui.setProgressBar("webcam-job-bar", summary.percent);
+    let notice = "";
+    // The header and the connection alert are hidden in full screen.
+    if (!isSocketConnected) notice = "Offline";
+    else if (state.flags.paused) notice = state.stateText;
+    const facts = [
+      notice,
+      `Elapsed ${summary.elapsed}`,
+      `Remaining ${summary.remaining}`,
+      summary.finish,
+      `Height ${summary.height}`,
+      ...getHeaters().map((heater) => `${heater.label} ${formatReading(heater)}`),
+    ];
+    ui.updateChildren(
+      byId("webcam-job-facts"),
+      facts.filter(Boolean).map((fact) => createElement("span", {}, fact)),
+    );
+  }
+
+  function renderStatus() {
+    const { flags } = state;
+    const file = state.job?.file;
+    const hasFile = Boolean(file?.name);
+    const hasJob = hasActiveJob();
+    const isSettling =
+      flags.pausing || flags.resuming || flags.cancelling || flags.finishing;
+
+    ui.setText(
+      byId("job-name"),
+      hasFile ? file.display || file.name : "No file selected",
+    );
+    let text = "";
+    if (state.stateError) text = state.stateError;
+    else if (flags.closedOrError) text = "The printer is not connected.";
+    else if (!hasJob && hasFile) text = "Ready to print";
+    ui.setText(byId("job-message"), text);
+
+    ui.setHidden(byId("job-progress"), !hasJob);
+    if (hasJob) {
+      const summary = getJobSummary();
+      ui.setText(byId("job-percent"), summary.percentText);
+      ui.setProgressBar("job-bar", summary.percent);
+      ui.setText(byId("job-elapsed"), summary.elapsed);
+      ui.setText(byId("job-remaining"), summary.remaining);
+      ui.setText(byId("job-height"), summary.height);
+      ui.setText(byId("job-eta"), summary.finish);
+    }
+
+    ui.setHidden(byId("job-start"), !(flags.ready && hasFile));
+    ui.setHidden(byId("job-pause"), !hasJob || flags.paused);
+    byId("job-pause").disabled = Boolean(isSettling);
+    ui.setHidden(byId("job-resume"), !flags.paused);
+    ui.setHidden(byId("job-cancel"), !hasJob);
+    byId("job-cancel").disabled = Boolean(flags.cancelling || flags.finishing);
+    ui.setHidden(byId("job-choose"), !flags.ready);
+    ui.setHidden(byId("job-connect"), !flags.closedOrError);
+
+    const heaters = getHeaters();
+    const summary = byId("temperature-summary");
+    ui.setHidden(summary, !heaters.length);
+    ui.updateChildren(
+      summary,
+      heaters.map((heater) =>
+        createElement(
+          "div",
+          {},
+          createElement("span", { class: "muted" }, heater.label),
+          createElement("strong", {}, formatReading(heater)),
+        ),
+      ),
+    );
+  }
+
+  function formatFinish(seconds) {
+    const finish = new Date(Date.now() + seconds * 1000);
+    const time = finish.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (finish.toDateString() === new Date().toDateString()) return time;
+    return `${finish.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  }
+
+  async function cancelPrint() {
+    const isConfirmed = await ui.confirmAction({
+      title: "Cancel this print?",
+      text: "The print stops now and cannot be continued.",
+      action: "Cancel print",
+      destructive: true,
+    });
+    if (isConfirmed) ui.run(OctoPrint.job.cancel(), "Could not cancel the print");
+  }
+
+  // ~~ Temperatures
+
+  function getLabel(key, toolCount) {
+    if (key === "bed") return "Bed";
+    if (key === "chamber") return "Chamber";
+    const tool = /^tool(\d+)$/.exec(key);
+    if (!tool) return key;
+    return toolCount > 1 ? `Tool ${tool[1]}` : "Hotend";
+  }
+
+  // Lists heaters the printer currently reports, tools first.
+  function getHeaters() {
+    const latest = state.temperatures[state.temperatures.length - 1];
+    if (!latest || !state.flags.operational) return [];
+    const keys = Object.keys(latest).filter((key) => {
+      if (key === "time" || typeof latest[key]?.actual !== "number") return false;
+      if (nonHeaterKeys.includes(key)) return false;
+      if (key === "bed" && state.profile?.heatedBed === false) return false;
+      return !(key === "chamber" && state.profile?.heatedChamber === false);
+    });
+    const rank = (key) => {
+      if (key.startsWith("tool")) return 0;
+      return key === "bed" ? 1 : 2;
+    };
+    keys.sort(
+      (a, b) => rank(a) - rank(b) || a.localeCompare(b, undefined, { numeric: true }),
+    );
+    const toolCount = keys.filter((key) => /^tool\d+$/.test(key)).length;
+    return keys.map((key) => ({
+      key,
+      label: getLabel(key, toolCount),
+      color: `var(--series-${key}, var(--series-other))`,
+      actual: latest[key].actual,
+      target: latest[key].target,
+      isSettable: /^(tool\d+|bed|chamber)$/.test(key),
+    }));
+  }
+
+  function formatReading({ actual, target }) {
+    return `${actual.toFixed(0)}°${target ? ` / ${target.toFixed(0)}°` : ""}`;
+  }
+
+  function renderTemperatures() {
+    const heaters = getHeaters();
+    const canControl = ui.hasPermission("CONTROL");
+    const list = byId("heater-list");
+    ui.setHidden(byId("heater-empty"), heaters.length > 0);
+
+    // Rows are reused: replacing them twice a second would swallow taps.
+    const signature = heaters.map(({ key, label }) => `${key}:${label}`).join();
+    if (list.dataset.signature !== signature) {
+      list.dataset.signature = signature;
+      list.replaceChildren(
+        ...heaters.map((heater) => {
+          const mark = createElement("i", { class: "series-key" });
+          mark.style.background = heater.color;
+          const button = createElement(
+            "button",
+            { type: "button" },
+            mark,
+            createElement("span", {}, heater.label),
+            createElement("strong", {}),
+            createElement("span", { class: "muted" }),
+          );
+          button.addEventListener("click", () => openHeater(heater.key));
+          return createElement("li", {}, button);
+        }),
+      );
+    }
+    heaters.forEach((heater, index) => {
+      const button = list.children[index].firstElementChild;
+      button.disabled = !canControl || !heater.isSettable;
+      ui.setText(button.querySelector("strong"), `${heater.actual.toFixed(1)}°`);
+      ui.setText(
+        button.querySelector(".muted"),
+        heater.target ? `→ ${heater.target.toFixed(0)}°` : "Off",
+      );
+    });
+
+    byId("chart-card").hidden =
+      !heaters.length || state.settings?.feature?.temperatureGraph === false;
+    if (!byId("chart-card").hidden) {
+      ui.chart.update(state.temperatures, heaters, getHistoryMinutes());
+    }
+    ui.setHidden(byId("preset-card"), !heaters.length);
+  }
+
+  function getHistoryMinutes() {
+    return state.settings?.temperature?.cutoff || 30;
+  }
+
+  function addTemperatures(points) {
+    if (!points?.length) return;
+    state.temperatures.push(...points);
+    const newest = state.temperatures[state.temperatures.length - 1].time;
+    const oldest = newest - getHistoryMinutes() * 60;
+    state.temperatures = state.temperatures.filter((point) => point.time >= oldest);
+  }
+
+  // Reads a preset's value for a heater, or null when the preset skips it.
+  function getPresetTarget(preset, key) {
+    const value = key.startsWith("tool") ? preset.extruder : preset[key];
+    if (value === null || value === undefined || value === "") return null;
+    return Number.isFinite(Number(value)) ? Number(value) : null;
+  }
+
+  function setTarget(key, target) {
+    if (key === "bed") return OctoPrint.printer.setBedTargetTemperature(target);
+    if (key === "chamber") return OctoPrint.printer.setChamberTargetTemperature(target);
+    return OctoPrint.printer.setToolTargetTemperatures({ [key]: target });
+  }
+
+  async function applyPreset(preset) {
+    const requests = getHeaters()
+      .filter((heater) => heater.isSettable)
+      .map(({ key }) => ({ key, target: getPresetTarget(preset, key) }))
+      .filter(({ target }) => target !== null)
+      .map(({ key, target }) => setTarget(key, target));
+    await ui.run(
+      Promise.all(requests),
+      "Could not set every heater",
+      `${preset.name} applied`,
+    );
+  }
+
+  function renderPresets() {
+    const presets = state.settings?.temperature?.profiles || [];
+    const off = { name: "All off", extruder: 0, bed: 0, chamber: 0 };
+    byId("preset-list").replaceChildren(
+      ...[...presets, off].map((preset) => {
+        const button = createElement(
+          "button",
+          { type: "button", class: "btn", "data-variant": "outline" },
+          preset.name,
+        );
+        button.addEventListener("click", () => applyPreset(preset));
+        return button;
+      }),
+    );
+  }
+
+  function openHeater(key) {
+    const heater = getHeaters().find((item) => item.key === key);
+    if (!heater) return;
+    editedHeater = key;
+    byId("heater-title").textContent = heater.label;
+    byId("heater-current").textContent = `Now ${heater.actual.toFixed(1)} °C`;
+    byId("heater-target").value = heater.target || "";
+    const presets = (state.settings?.temperature?.profiles || [])
+      .map((preset) => ({ name: preset.name, target: getPresetTarget(preset, key) }))
+      .filter(({ target }) => target);
+    byId("heater-presets").replaceChildren(
+      ...presets.map(({ name, target }) => {
+        const button = createElement(
+          "button",
+          { type: "button", class: "btn", "data-variant": "outline" },
+          `${name} ${target}°`,
+        );
+        button.addEventListener("click", () => {
+          byId("heater-target").value = target;
+        });
+        return button;
+      }),
+    );
+    byId("heater-drawer").showModal();
+  }
+
+  function submitTarget(target) {
+    byId("heater-drawer").close();
+    ui.run(setTarget(editedHeater, target), "Could not set the temperature");
+  }
+
+  // ~~ Control
+
+  function renderControl() {
+    let text = "";
+    if (!state.flags.operational) text = "Connect the printer to use the controls.";
+    else if (ui.isBusy()) text = "Movement is locked while printing.";
+    ui.setText(byId("control-notice"), text);
+    ui.setHidden(byId("control-notice"), !text);
+
+    const tools = getHeaters().filter(({ key }) => /^tool\d+$/.test(key));
+    const count = Math.max(tools.length, state.profile?.extruder?.count || 1);
+    const picker = byId("extrude-tool");
+    ui.setHidden(byId("extrude-tool-field"), count < 2);
+    if (picker.options.length !== count) {
+      picker.replaceChildren(
+        ...Array.from({ length: count }, (unused, index) =>
+          createElement("option", { value: `tool${index}` }, `Tool ${index}`),
+        ),
+      );
+    }
+  }
+
+  function jog(axis, direction) {
+    const distance = Number(document.querySelector("[name=jog-distance]:checked").value);
+    const isInverted = state.profile?.axes?.[axis]?.inverted;
+    const amount = distance * direction * (isInverted ? -1 : 1);
+    ui.run(OctoPrint.printer.jog({ [axis]: amount }), "Could not move the axis");
+  }
+
+  async function extrude(direction) {
+    const length = Number(byId("extrude-length").value);
+    if (!(length > 0)) {
+      ui.toast("error", "Enter a length above 0 mm");
+      return;
+    }
+    if (!byId("extrude-tool-field").hidden) {
+      const tool = byId("extrude-tool").value;
+      const isSelected = await ui.run(
+        OctoPrint.printer.selectTool(tool),
+        "Could not select the tool",
+      );
+      if (!isSelected) return;
+    }
+    ui.run(OctoPrint.printer.extrude(length * direction), "Could not move the filament");
+  }
+
+  function setFan(percent) {
+    const speed = Math.round((percent / 100) * 255);
+    ui.run(OctoPrint.control.sendGcode(`M106 S${speed}`), "Could not set the fan");
+  }
+
+  // ~~ Connection, system and session
+
+  function createSelectField(id, label, options) {
+    const select = createElement("select", { id });
+    options.forEach(({ text }, index) =>
+      select.append(createElement("option", { value: index }, text)),
+    );
+    return createElement(
+      "div",
+      { class: "field" },
+      createElement("label", { for: id }, label),
+      select,
+    );
+  }
+
+  function getPreferredParameters(connector) {
+    const preferred = connectionOptions.preferredConnector;
+    return preferred?.connector === connector ? preferred.parameters || {} : {};
+  }
+
+  // Offers a list for every parameter with fixed choices. Anything else a connector
+  // needs is taken from the connection saved in the standard interface.
+  function renderConnectionParameters() {
+    const name = byId("connection-connector").value;
+    const connector = connectionOptions.connectors.find(
+      (item) => item.connector === name,
+    );
+    const preferred = getPreferredParameters(name);
+    const fields = Object.entries(connector?.parameters || {})
+      .filter(
+        ([, choices]) =>
+          Array.isArray(choices) && choices.every((choice) => Object(choice) !== choice),
+      )
+      .map(([key, choices]) => {
+        const options = [
+          { text: "Auto", value: undefined },
+          ...choices.map((choice) => ({ text: String(choice), value: choice })),
+        ];
+        const label = key.charAt(0).toUpperCase() + key.slice(1);
+        const field = createSelectField(`connection-parameter-${key}`, label, options);
+        const select = field.querySelector("select");
+        select.dataset.parameter = key;
+        const index = options.findIndex(
+          ({ value }) => value !== undefined && value === preferred[key],
+        );
+        select.value = Math.max(0, index);
+        select.connectionValues = options.map(({ value }) => value);
+        return field;
+      });
+    byId("connection-parameters").replaceChildren(...fields);
+  }
+
+  function renderConnection() {
+    const isClosed = Boolean(state.flags.closedOrError);
+    ui.setText(byId("connection-state"), state.stateText);
+    ui.setHidden(byId("connection-form"), !isClosed);
+    ui.setHidden(byId("connection-disconnect"), isClosed);
+  }
+
+  async function loadConnection() {
+    if (!ui.hasPermission("CONNECTION")) return;
+    try {
+      connectionOptions = (await OctoPrint.connection.getSettings()).options;
+    } catch (error) {
+      ui.run(Promise.reject(error), "Could not load the connection settings");
+      return;
+    }
+    const { connectors, profiles, preferredConnector, preferredProfile } =
+      connectionOptions;
+    const connectorPicker = byId("connection-connector");
+    connectorPicker.replaceChildren(
+      ...connectors.map((item) =>
+        createElement("option", { value: item.connector }, item.name),
+      ),
+    );
+    if (connectors.some((item) => item.connector === preferredConnector?.connector)) {
+      connectorPicker.value = preferredConnector.connector;
+    }
+    connectorPicker.parentElement.hidden = connectors.length < 2;
+
+    const profilePicker = byId("connection-profile");
+    profilePicker.replaceChildren(
+      ...profiles.map((item) => createElement("option", { value: item.id }, item.name)),
+    );
+    if (preferredProfile) profilePicker.value = preferredProfile;
+    profilePicker.parentElement.hidden = profiles.length < 2;
+    renderConnectionParameters();
+  }
+
+  function connectPrinter() {
+    if (!connectionOptions) return;
+    const connector = byId("connection-connector").value;
+    const parameters = { ...getPreferredParameters(connector) };
+    byId("connection-parameters")
+      .querySelectorAll("[data-parameter]")
+      .forEach((select) => {
+        const value = select.connectionValues[select.value];
+        if (value === undefined) delete parameters[select.dataset.parameter];
+        else parameters[select.dataset.parameter] = value;
+      });
+    const printerProfile = byId("connection-profile").value;
+    ui.run(
+      OctoPrint.connection.connect({ connector, parameters, printerProfile }),
+      "Could not connect",
+    );
+  }
+
+  async function disconnectPrinter() {
+    if (ui.isBusy() || state.flags.paused) {
+      const isConfirmed = await ui.confirmAction({
+        title: "Disconnect during a print?",
+        text: "Disconnecting now may ruin the print.",
+        action: "Disconnect",
+        destructive: true,
+      });
+      if (!isConfirmed) return;
+    }
+    ui.run(OctoPrint.connection.disconnect(), "Could not disconnect");
+  }
+
+  // OctoPrint's confirmation texts contain markup; only their text is shown.
+  function stripMarkup(html) {
+    return new DOMParser().parseFromString(html || "", "text/html").body.textContent;
+  }
+
+  async function runSystemCommand(command) {
+    const isConfirmed = await ui.confirmAction({
+      title: `${command.name}?`,
+      text: stripMarkup(command.confirm),
+      action: "Continue",
+      destructive: true,
+    });
+    if (!isConfirmed) return;
+
+    const execute = () => OctoPrint.system.executeCommand(command.source, command.action);
+    const failure = `Could not run "${command.name}"`;
+    const isSent = command.fresh_credentials
+      ? await ui.runWithFreshLogin(execute, failure)
+      : await ui.run(execute(), failure);
+    if (!isSent) return;
+    ui.toast("success", "Command sent");
+    if (command.source === "core") isRestartExpected = true;
+  }
+
+  async function loadSystemCommands() {
+    if (!ui.hasPermission("SYSTEM")) return;
+    let sources;
+    try {
+      sources = await OctoPrint.system.getCommands();
+    } catch (error) {
+      return;
+    }
+    const commands = [...sources.core, ...sources.plugin, ...sources.custom].filter(
+      (command) => command.name && command.action !== "divider",
+    );
+    const restart = commands.find(
+      ({ source, action }) => source === "core" && action === "restart",
+    );
+    const runRestart = restart ? () => runSystemCommand(restart) : null;
+    ui.plugins.setRestart(runRestart);
+    ui.updates.setRestart(runRestart);
+    byId("system-card").hidden = !commands.length;
+    byId("system-list").replaceChildren(
+      ...commands.map((command) => {
+        const button = createElement(
+          "button",
+          { type: "button", class: "btn", "data-variant": "outline" },
+          command.name,
+        );
+        button.addEventListener("click", () => runSystemCommand(command));
+        return button;
+      }),
+    );
+  }
+
+  function loadMore() {
+    loadConnection();
+    loadSystemCommands();
+  }
+
+  function renderSession() {
+    const name = state.user?.name;
+    byId("session-user").textContent = name ? `Logged in as ${name}` : "Not logged in";
+    byId("session-login").hidden = Boolean(name);
+    byId("session-logout").hidden = !name;
+  }
+
+  function reloadPage() {
+    window.location.replace(ui.config.baseUrl);
+  }
+
+  async function logOut() {
+    if (await ui.run(OctoPrint.browser.logout(), "Could not log out")) reloadPage();
+  }
+
+  function applyTheme(theme) {
+    const isDark =
+      theme === "dark" ||
+      (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.classList.toggle("dark", isDark);
+    document.querySelector("meta[name=theme-color]").content = isDark
+      ? "#0a0a0a"
+      : "#ffffff";
+  }
+
+  // ~~ Terminal
+
+  function getTerminalFilters() {
+    if (!byId("terminal-filter").checked) return [];
+    return (state.settings?.terminalFilters || []).flatMap(({ regex }) => {
+      try {
+        return [new RegExp(regex)];
+      } catch (error) {
+        return [];
+      }
+    });
+  }
+
+  function renderTerminal() {
+    const output = byId("terminal-output");
+    const filters = getTerminalFilters();
+    const lines = state.logs.filter((line) => !filters.some((regex) => regex.test(line)));
+    const text = lines.join("\n");
+    if (output.textContent === text) return;
+    const isAtEnd = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
+    output.textContent = text;
+    if (isAtEnd) output.scrollTop = output.scrollHeight;
+  }
+
+  // Uppercases G-code like the standard terminal, honouring its exception list.
+  function normalizeCommand(command) {
+    const match = /^(([gmt][0-9]+)(\.[0-9]+)?)(\s.*)?$/i.exec(command);
+    if (!match) return command;
+    const code = match[1].toUpperCase();
+    const parameters = match[4] || "";
+    const keepsCase = (state.settings?.feature?.autoUppercaseBlocklist || []).some(
+      (item) => item === code || item === match[2].toUpperCase(),
+    );
+    return code + (keepsCase ? parameters : parameters.toUpperCase());
+  }
+
+  async function sendCommand(event) {
+    event.preventDefault();
+    const input = byId("terminal-command");
+    const command = input.value.trim();
+    if (!command || !state.flags.operational) return;
+    const isSent = await ui.run(
+      OctoPrint.control.sendGcode(normalizeCommand(command)),
+      "Could not send the command",
+    );
+    if (isSent) input.value = "";
+  }
+
+  // ~~ Live data
+
+  // Draws the shared chrome and only the screens in sight.
+  function render() {
+    isRenderPending = false;
+    renderHeader();
+    const requirements = JSON.stringify(state.flags);
+    if (requirements !== lastRequirements) {
+      lastRequirements = requirements;
+      ui.applyRequirements();
+      ui.files.updateFileActions();
+    }
+    if (hasActiveJob()) loadTotalHeight();
+    const renderers = {
+      status: renderStatus,
+      control: renderControl,
+      temps: renderTemperatures,
+      more: renderConnection,
+      terminal: renderTerminal,
+    };
+    state.views.forEach((name) => renderers[name]?.());
+    renderVideoSummary();
+    ui.gcode.update();
+    ui.plugins.update();
+    ui.updates.update();
+  }
+
+  // Holds live values back while anything scrolls, also after a flick has left the finger.
+  // Safari can jump to another position when the page changes in the middle of that.
+  function handleScroll() {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => {
+      scrollTimer = null;
+      if (isRenderPending && !document.hidden) render();
+    }, scrollPause);
+  }
+
+  // Draws new live values now, or once scrolling has stopped.
+  function renderLiveData() {
+    if (scrollTimer === null) render();
+    else isRenderPending = true;
+  }
+
+  function handleData(data) {
+    state.flags = data.state?.flags || {};
+    state.stateText = data.state?.text || "";
+    state.stateError = data.state?.error || "";
+    state.job = data.job;
+    state.progress = data.progress;
+    state.currentZ = data.currentZ;
+    addTemperatures(data.temps);
+    if (data.logs?.length) {
+      state.logs = [...state.logs, ...data.logs].slice(-maxLogLines);
+    }
+    if (!document.hidden) renderLiveData();
+  }
+
+  function handleHistory(data) {
+    state.temperatures = [];
+    state.logs = [];
+    handleData(data);
+  }
+
+  function handleEvent({ type, payload }) {
+    const name = payload?.name || "";
+    if (type === "UpdatedFiles" || type === "MetadataAnalysisFinished") {
+      ui.files.invalidate();
+      // The analysis of the printing file may have finished only now.
+      if (type === "MetadataAnalysisFinished") totalHeightKey = null;
+    } else if (type === "SettingsUpdated") {
+      loadSettings();
+    } else if (type === "Connected" || type === "PrinterProfileModified") {
+      loadProfile();
+    } else if (type === "PrintDone") {
+      ui.gcode.finish();
+      ui.toast("success", "Print finished", name);
+    } else if (type === "PrintFailed" && payload?.reason !== "cancelled") {
+      ui.toast("error", "Print failed", name);
+    }
+  }
+
+  async function loadSettings() {
+    try {
+      state.settings = await OctoPrint.settings.get();
+    } catch (error) {
+      ui.run(Promise.reject(error), "Could not load the settings");
+      return;
+    }
+    const name = state.settings.appearance?.name || "OctoPrint";
+    byId("printer-name").textContent = name;
+    document.title = name;
+    renderPresets();
+    ui.webcam.configure(state.settings.webcam);
+    render();
+  }
+
+  // The profile holds inverted axes and heater availability.
+  async function loadProfile() {
+    if (!ui.hasPermission("CONNECTION")) return;
+    try {
+      const { profiles } = await OctoPrint.printerprofiles.list();
+      state.profile = Object.values(profiles).find((profile) => profile.current) || null;
+    } catch (error) {
+      state.profile = null;
+    }
+    render();
+  }
+
+  // Resolves the session's user and links it to the push socket.
+  async function identifyUser() {
+    state.user = await OctoPrint.browser.passiveLogin();
+    // A request made before the login may have been refused.
+    totalHeightKey = null;
+    if (state.user.name && state.user.session) {
+      OctoPrint.socket.sendAuth(state.user.name, state.user.session);
+    }
+    ui.applyPermissions();
+    renderSession();
+    await Promise.all([loadSettings(), loadProfile()]);
+  }
+
+  async function handleConnected(data) {
+    const signature = `${data.version}|${data.plugin_hash}`;
+    // An updated server or plugin set may not match the loaded page any more. A plugin
+    // installed again under the same version only shows by the restart.
+    if (serverSignature && (serverSignature !== signature || isRestartExpected)) {
+      window.location.reload();
+      return;
+    }
+    if (serverSignature) ui.plugins.handleReconnect();
+    serverSignature = signature;
+    isSocketConnected = true;
+    byId("offline-alert").hidden = true;
+    state.permissions = Object.fromEntries(
+      data.permissions.map((permission) => [permission.key, permission.needs]),
+    );
+    try {
+      await identifyUser();
+    } catch (error) {
+      ui.run(Promise.reject(error), "Could not verify the login");
+      return;
+    }
+    ui.files.invalidate();
+    byId("splash").hidden = true;
+    byId("app").hidden = false;
+    byId("bottom-nav").hidden = false;
+    showView();
+    ui.updates.check();
+  }
+
+  function handleReauthentication({ reason }) {
+    if (reason === "modified") {
+      identifyUser()
+        .then(showView)
+        .catch(() => reloadPage());
+    } else {
+      reloadPage();
+    }
+  }
+
+  function bindControls() {
+    byId("job-start").addEventListener("click", () =>
+      ui.run(OctoPrint.job.start(), "Could not start the print"),
+    );
+    byId("job-pause").addEventListener("click", () =>
+      ui.run(OctoPrint.job.pause(), "Could not pause the print"),
+    );
+    byId("job-resume").addEventListener("click", () =>
+      ui.run(OctoPrint.job.resume(), "Could not resume the print"),
+    );
+    byId("job-cancel").addEventListener("click", cancelPrint);
+
+    document
+      .querySelectorAll("[data-jog]")
+      .forEach((button) =>
+        button.addEventListener("click", () =>
+          jog(button.dataset.jog, Number(button.dataset.direction)),
+        ),
+      );
+    document
+      .querySelectorAll("[data-home]")
+      .forEach((button) =>
+        button.addEventListener("click", () =>
+          ui.run(
+            OctoPrint.printer.home(button.dataset.home.split(",")),
+            "Could not home",
+          ),
+        ),
+      );
+    document
+      .querySelectorAll("[data-extrude]")
+      .forEach((button) =>
+        button.addEventListener("click", () => extrude(Number(button.dataset.extrude))),
+      );
+    byId("fan-speed").addEventListener("input", (event) => {
+      byId("fan-speed-value").textContent = `${event.target.value}%`;
+    });
+    byId("fan-set").addEventListener("click", () =>
+      setFan(Number(byId("fan-speed").value)),
+    );
+    byId("fan-off").addEventListener("click", () => setFan(0));
+    byId("motors-off").addEventListener("click", () =>
+      ui.run(OctoPrint.control.sendGcode("M18"), "Could not turn the motors off"),
+    );
+
+    byId("heater-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      submitTarget(Number(byId("heater-target").value));
+    });
+    byId("heater-off").addEventListener("click", () => submitTarget(0));
+
+    byId("connection-connector").addEventListener("change", renderConnectionParameters);
+    byId("connection-connect").addEventListener("click", connectPrinter);
+    byId("connection-disconnect").addEventListener("click", disconnectPrinter);
+    byId("session-logout").addEventListener("click", logOut);
+
+    byId("terminal-form").addEventListener("submit", sendCommand);
+    byId("terminal-filter").addEventListener("change", renderTerminal);
+
+    const theme = ui.readPreference("shadcnUiTheme", "auto");
+    document.querySelectorAll("[name=theme]").forEach((input) => {
+      input.checked = input.value === theme;
+      input.addEventListener("change", () => {
+        ui.writePreference("shadcnUiTheme", input.value);
+        applyTheme(input.value);
+      });
+    });
+    applyTheme(theme);
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () =>
+      applyTheme(ui.readPreference("shadcnUiTheme", "auto")),
+    );
+  }
+
+  function connectSocket() {
+    const socket = OctoPrint.socket;
+    socket.onMessage("connected", ({ data }) => handleConnected(data));
+    socket.onMessage("history", ({ data }) => handleHistory(data));
+    socket.onMessage("current", ({ data }) => handleData(data));
+    socket.onMessage("event", ({ data }) => handleEvent(data));
+    socket.onMessage("plugin", ({ data }) => {
+      ui.plugins.handleMessage(data);
+      ui.updates.handleMessage(data);
+    });
+    socket.onMessage("reauthRequired", ({ data }) => handleReauthentication(data));
+    socket.onDisconnected = () => {
+      isSocketConnected = false;
+      byId("offline-alert").hidden = false;
+      renderHeader();
+      renderVideoSummary();
+    };
+    socket.connect();
+
+    // Phones suspend the socket in the background. Reconnect right away on return.
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) return;
+      if (isSocketConnected) render();
+      else socket.reconnect();
+    });
+  }
+
+  // The choice is in the cookie by now; a clean address avoids re-sending it.
+  if (window.location.search) {
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + window.location.hash,
+    );
+  }
+  bindControls();
+  // The address may already have changed again while a slide settled, so the event decides.
+  window.addEventListener("hashchange", (event) =>
+    showView(new URL(event.newURL).hash.slice(1)),
+  );
+  window.addEventListener("resize", handleResize);
+  byId("app").addEventListener("scroll", handleSlide, { passive: true });
+  // Scroll events do not bubble; capturing them covers every scrolling area.
+  document.addEventListener("scroll", handleScroll, { capture: true, passive: true });
+  // Scrolling by hand takes over from a running slide.
+  ["wheel", "pointerdown"].forEach((type) =>
+    byId("app").addEventListener(
+      type,
+      () => {
+        isSliding = false;
+      },
+      { passive: true },
+    ),
+  );
+  byId("slide-left").addEventListener("click", () => slideBy(-1));
+  byId("slide-right").addEventListener("click", () => slideBy(1));
+  // Following a link to the current address changes nothing by itself.
+  byId("bottom-nav").addEventListener("click", (event) => {
+    if (event.target.closest("a")?.hash === window.location.hash) showView();
+  });
+  connectSocket();
+})();

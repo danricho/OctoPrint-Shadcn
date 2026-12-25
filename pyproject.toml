@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "OctoPrint-Shadcn"
+version = "1.0.0"
+description = "A phone-first alternative web interface for OctoPrint, styled with Basecoat (shadcn/ui)"
+readme = { file = "README.md", content-type = "text/markdown" }
+license = "MIT"
+license-files = ["LICENSE", "octoprint_shadcn/static/vendor/*/LICENSE*"]
+authors = [{ name = "danricho" }]
+requires-python = ">=3.9,<4"
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/danricho/OctoPrint-Shadcn"
+
+[project.entry-points."octoprint.plugin"]
+octoprint_shadcn = "octoprint_shadcn"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["octoprint_shadcn", "octoprint_shadcn.*"]
