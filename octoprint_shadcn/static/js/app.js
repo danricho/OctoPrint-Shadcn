@@ -14,12 +14,13 @@
     files: "FILES_LIST",
     control: "CONTROL",
     gcode: "GCODE_VIEWER FILES_DOWNLOAD",
-    terminal: "MONITOR_TERMINAL",
   };
 
   let isSocketConnected = false;
   let serverSignature = null;
   let connectionOptions = null;
+  // The connection chosen in the settings, or null while nothing was changed there.
+  let connectionChoice = null;
   let editedHeater = null;
   let lastRequirements = "";
   let columns = 1;
@@ -27,7 +28,6 @@
   let slideIndex = 0;
   let slideTimer = null;
   let isSliding = false;
-  let isTerminalOpen = false;
   let scrollTimer = null;
   let isRenderPending = false;
   let isRestartExpected = false;
@@ -62,10 +62,7 @@
     columns = countColumns();
     const isWide = columns > 1;
 
-    // The terminal takes the place of the More screen until that is asked for again.
-    if (name === "terminal" || name === "more") isTerminalOpen = name === "terminal";
-    const unused = isTerminalOpen ? "more" : "terminal";
-    screens = isWide ? names.filter((item) => item !== unused) : [name];
+    screens = isWide ? names : [name];
 
     document.querySelectorAll("[data-view]").forEach((view) => {
       view.hidden = !screens.includes(view.dataset.view);
@@ -93,9 +90,7 @@
       .querySelectorAll("a")
       .forEach((link) => {
         const name = link.hash.slice(1);
-        const isCurrent =
-          views.includes(name) || (name === "more" && views.includes("terminal"));
-        if (isCurrent) link.setAttribute("aria-current", "page");
+        if (views.includes(name)) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
       });
     byId("slide-left").hidden = columns === 1 || index <= 0;
@@ -103,7 +98,10 @@
 
     ui.webcam.showInCurrentView();
     ui.gcode.showInCurrentView();
-    if (showsFiles) ui.files.show();
+    if (showsFiles) {
+      ui.files.show();
+      ui.history.show();
+    }
     if (showsMore) loadMore();
     render();
   }
@@ -563,7 +561,10 @@
   }
 
   function getPreferredParameters(connector) {
-    const preferred = connectionOptions.preferredConnector;
+    const preferred =
+      connectionChoice?.connector === connector
+        ? connectionChoice
+        : connectionOptions.preferredConnector;
     return preferred?.connector === connector ? preferred.parameters || {} : {};
   }
 
@@ -597,12 +598,16 @@
         return field;
       });
     byId("connection-parameters").replaceChildren(...fields);
+    // Without anything to choose there is nothing to show.
+    byId("connection-card").hidden = ![...byId("connection-settings").children].some(
+      (element) => !element.hidden && element.querySelector("select"),
+    );
   }
 
   function renderConnection() {
     const isClosed = Boolean(state.flags.closedOrError);
     ui.setText(byId("connection-state"), state.stateText);
-    ui.setHidden(byId("connection-form"), !isClosed);
+    ui.setHidden(byId("connection-connect"), !isClosed);
     ui.setHidden(byId("connection-disconnect"), isClosed);
   }
 
@@ -622,8 +627,9 @@
         createElement("option", { value: item.connector }, item.name),
       ),
     );
-    if (connectors.some((item) => item.connector === preferredConnector?.connector)) {
-      connectorPicker.value = preferredConnector.connector;
+    const connector = (connectionChoice || preferredConnector)?.connector;
+    if (connectors.some((item) => item.connector === connector)) {
+      connectorPicker.value = connector;
     }
     connectorPicker.parentElement.hidden = connectors.length < 2;
 
@@ -631,13 +637,14 @@
     profilePicker.replaceChildren(
       ...profiles.map((item) => createElement("option", { value: item.id }, item.name)),
     );
-    if (preferredProfile) profilePicker.value = preferredProfile;
+    const profile = connectionChoice?.printerProfile || preferredProfile;
+    if (profiles.some((item) => item.id === profile)) profilePicker.value = profile;
     profilePicker.parentElement.hidden = profiles.length < 2;
     renderConnectionParameters();
   }
 
-  function connectPrinter() {
-    if (!connectionOptions) return;
+  // Collects the connection as it is set in the settings.
+  function readConnection() {
     const connector = byId("connection-connector").value;
     const parameters = { ...getPreferredParameters(connector) };
     byId("connection-parameters")
@@ -647,11 +654,18 @@
         if (value === undefined) delete parameters[select.dataset.parameter];
         else parameters[select.dataset.parameter] = value;
       });
-    const printerProfile = byId("connection-profile").value;
-    ui.run(
-      OctoPrint.connection.connect({ connector, parameters, printerProfile }),
-      "Could not connect",
-    );
+    return { connector, parameters, printerProfile: byId("connection-profile").value };
+  }
+
+  // Keeps the choice when the options are loaded again, until the page is reloaded.
+  function changeConnection(event) {
+    if (event.target === byId("connection-connector")) renderConnectionParameters();
+    connectionChoice = readConnection();
+  }
+
+  function connectPrinter() {
+    if (!connectionOptions) return;
+    ui.run(OctoPrint.connection.connect(readConnection()), "Could not connect");
   }
 
   async function disconnectPrinter() {
@@ -687,6 +701,7 @@
       ? await ui.runWithFreshLogin(execute, failure)
       : await ui.run(execute(), failure);
     if (!isSent) return;
+    if (byId("system-drawer").open) byId("system-drawer").close();
     ui.toast("success", "Command sent");
     if (command.source === "core") isRestartExpected = true;
   }
@@ -708,7 +723,7 @@
     const runRestart = restart ? () => runSystemCommand(restart) : null;
     ui.plugins.setRestart(runRestart);
     ui.updates.setRestart(runRestart);
-    byId("system-card").hidden = !commands.length;
+    byId("system-open").hidden = !commands.length;
     byId("system-list").replaceChildren(
       ...commands.map((command) => {
         const button = createElement(
@@ -725,6 +740,7 @@
   function loadMore() {
     loadConnection();
     loadSystemCommands();
+    ui.power.load();
   }
 
   function renderSession() {
@@ -776,6 +792,14 @@
     if (isAtEnd) output.scrollTop = output.scrollHeight;
   }
 
+  // Opens the terminal at its latest line.
+  function openTerminal() {
+    byId("terminal-drawer").showModal();
+    renderTerminal();
+    const output = byId("terminal-output");
+    output.scrollTop = output.scrollHeight;
+  }
+
   // Uppercases G-code like the standard terminal, honouring its exception list.
   function normalizeCommand(command) {
     const match = /^(([gmt][0-9]+)(\.[0-9]+)?)(\s.*)?$/i.exec(command);
@@ -818,12 +842,14 @@
       control: renderControl,
       temps: renderTemperatures,
       more: renderConnection,
-      terminal: renderTerminal,
     };
     state.views.forEach((name) => renderers[name]?.());
+    if (byId("terminal-drawer").open) renderTerminal();
     renderVideoSummary();
     ui.gcode.update();
     ui.plugins.update();
+    ui.settings.update();
+    ui.power.update();
     ui.updates.update();
   }
 
@@ -853,6 +879,7 @@
     addTemperatures(data.temps);
     if (data.logs?.length) {
       state.logs = [...state.logs, ...data.logs].slice(-maxLogLines);
+      ui.settings.handleLogs(data.logs);
     }
     if (!document.hidden) renderLiveData();
   }
@@ -1011,11 +1038,24 @@
     });
     byId("heater-off").addEventListener("click", () => submitTarget(0));
 
-    byId("connection-connector").addEventListener("change", renderConnectionParameters);
+    byId("connection-settings").addEventListener("change", changeConnection);
+    // A printer that was just switched on may bring a new port.
+    byId("settings-open").addEventListener("click", () => {
+      loadConnection();
+      ui.settings.open();
+    });
     byId("connection-connect").addEventListener("click", connectPrinter);
     byId("connection-disconnect").addEventListener("click", disconnectPrinter);
+    byId("system-open").addEventListener("click", () =>
+      byId("system-drawer").showModal(),
+    );
+    byId("system-close").addEventListener("click", () => byId("system-drawer").close());
     byId("session-logout").addEventListener("click", logOut);
 
+    byId("terminal-open").addEventListener("click", openTerminal);
+    byId("terminal-close").addEventListener("click", () =>
+      byId("terminal-drawer").close(),
+    );
     byId("terminal-form").addEventListener("submit", sendCommand);
     byId("terminal-filter").addEventListener("change", renderTerminal);
 
@@ -1042,6 +1082,8 @@
     socket.onMessage("plugin", ({ data }) => {
       ui.plugins.handleMessage(data);
       ui.updates.handleMessage(data);
+      ui.power.handleMessage(data);
+      ui.history.handleMessage(data);
     });
     socket.onMessage("reauthRequired", ({ data }) => handleReauthentication(data));
     socket.onDisconnected = () => {

@@ -15,9 +15,11 @@ interface stays installed and is one tap away.
   Movement is locked while printing.
 - **G-code:** the current layer drawn live as it prints, with layer and progress sliders, pinch
   zoom, and the view options of the standard viewer.
-- **Files:** browse, search, upload, print, load, download, delete.
-- **More:** updates and changelog of this plugin, printer connection, terminal, system commands, plugin
-  installation from a zip, theme, login, interface switch.
+- **Files:** browse, search, upload, print, load, download, delete. Print history below the files.
+- **More:** updates and changelog of this plugin, printer power, connecting the printer, terminal, settings,
+  system commands, login, interface switch.
+- **Settings:** Z offset of the bed probe, connection type, printer profile, theme, plugin
+  installation from a zip.
 - **Large windows:** two or three screens side by side. Arrows at the sides, the bottom bar or a
   trackpad move by one screen.
 - **Full-screen video:** shows the print summary on top of the picture during a job.
@@ -75,7 +77,7 @@ OctoPrint looks for new versions about once a day. The mobile interface then sho
 offers it too, under **Settings > Software Update**. Your settings are kept.
 
 An update can also be installed by hand from the mobile interface: download the zip, choose it
-under **More > Install plugin from file**, and restart OctoPrint when asked. This works for any
+under **More > Settings > Install plugin from file**, and restart OctoPrint when asked. This works for any
 plugin, needs the bundled **Plugin Manager** and the permission to install plugins, and is locked
 during a print.
 
@@ -105,6 +107,42 @@ plugin is disabled or the user lacks the GCODE viewer or file download permissio
 - Files that OctoPrint cannot download, such as most files on a printer's SD card, cannot be
   shown.
 
+## Printer power
+
+**More > Printer power** turns the printer on and off through a TP-Link Kasa or Tapo smart plug. It
+appears when the [TPLinkSmartplug](https://github.com/jneilliii/OctoPrint-TPLinkSmartplug) plugin is
+installed and set up, for users with that plugin's permission to control plugs.
+
+- Turning off asks first. It is locked during a print, while the hotend heats, and until the hotend
+  has cooled below 50 °C, because its fan needs power. This applies to every plug in the list.
+- Without a connection to the printer, the temperature is unknown. Check it before turning off.
+- Connecting after turning on and disconnecting before turning off follow the plug's **Auto
+  Connect** and **Auto Disconnect** settings in TPLinkSmartplug.
+- The computer that runs OctoPrint needs its own power supply, not one behind the plug.
+- Some newer Tapo firmware uses a login method (TPAP) that TPLinkSmartplug does not support yet.
+
+## Print history
+
+The plugin logs every print that ends, with its name, print time and result. The latest six are listed
+below the files, **More** shows older ones. The log stays when a file is deleted.
+
+- At the first start, the plugin takes over the prints that OctoPrint has recorded for the files that
+  still exist. OctoPrint does not tell cancelled from failed prints there, so both show as **Not
+  finished**, without a print time.
+- A print that ends because OctoPrint itself stops, for example in a power cut, is not logged.
+- The log is `data/octoprint_shadcn/prints.db` in OctoPrint's folder and part of its backups.
+
+## Z offset
+
+**More > Settings > Z offset** reads the offset of the bed probe from the printer (`M851`), changes
+it and saves it in the printer (`M500`). It needs a printer with Marlin firmware and a bed probe, and
+the permissions to control the printer and to see the terminal.
+
+- A lower value moves the nozzle closer to the bed. Change it in small steps and watch the first
+  layer, because a nozzle that is too low scrapes the bed.
+- A new value applies the next time the printer homes. It cannot be changed during a print.
+- `M500` also saves any other settings that were changed in the printer but not saved yet.
+
 ## Limitations
 
 - The current height is the last Z position sent to the printer, so it jumps briefly when the
@@ -117,11 +155,13 @@ plugin is disabled or the user lacks the GCODE viewer or file download permissio
   settings**, in the standard interface.
 - The mobile interface is in English only.
 
-## Future improvements
+## Potential Future improvements
 
-- **Print history:** a screen that lists past prints with the file, duration, result and filament
-  used. It would appear only when a plugin that records this is installed, most likely
-  [PrintJobHistory](https://github.com/vojtakaniok/OctoPrint-PrintJobHistory).
+- **More smart plugs:** printer power through
+  [PSU Control](https://github.com/kantlivelong/OctoPrint-PSUControl), which covers many other
+  brands.
+- **Height adjustment during a print:** small steps with `M290` for printers that support it, next
+  to the Z offset in the settings.
 
 ## Development
 

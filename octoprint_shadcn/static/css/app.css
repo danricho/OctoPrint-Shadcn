@@ -6,6 +6,7 @@
   --nav-height: 4rem;
   --header-height: 3.25rem;
   --touch-size: 2.75rem;
+  --success: #15803d;
   --series-tool0: #257de0;
   --series-bed: #f47230;
   --series-chamber: #00b894;
@@ -16,6 +17,7 @@
 }
 
 .dark {
+  --success: #4ade80;
   --series-tool0: #338ced;
   --series-bed: #e76624;
   --series-chamber: #00a888;
@@ -258,7 +260,30 @@ main {
   justify-content: space-between;
 }
 
+.power-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.power-row > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.power-row strong {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* A popover, so that messages also show above an open dialog. */
 .toaster {
+  top: auto;
+  overflow: visible;
+  border: 0;
+  background: none;
+  color: inherit;
   bottom: calc(var(--nav-height) + env(safe-area-inset-bottom) + 0.5rem);
 }
 
@@ -549,7 +574,14 @@ body.is-webcam-fullscreen .webcam-job {
   overflow: hidden;
 }
 
-.file-list button {
+.section-title {
+  margin-top: 0.75rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.file-list button,
+.history-row {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -581,6 +613,20 @@ body.is-webcam-fullscreen .webcam-job {
   border-radius: calc(var(--radius) - 4px);
   background: var(--muted);
   color: var(--muted-foreground);
+}
+
+.file-list .is-done {
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+  color: var(--success);
+}
+
+.file-list .is-failed {
+  background: color-mix(in srgb, var(--destructive) 15%, transparent);
+  color: var(--destructive);
+}
+
+.file-list .badge {
+  flex-shrink: 0;
 }
 
 .file-text {
@@ -630,17 +676,52 @@ body.is-webcam-fullscreen .webcam-job {
 }
 
 /* Only the text scrolls, so the title and the button stay in sight. */
-#changelog-drawer > div {
+.drawer-scroll > div {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-.changelog {
+.drawer-scroll .drawer-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
+  /* Room for the outline of the first and last card. */
+  padding-block: 0.125rem;
+}
+
+.drawer .field select {
+  width: 100%;
+}
+
+/* The cards keep their height and scroll instead of shrinking. */
+.drawer-scroll .drawer-body > * {
+  flex-shrink: 0;
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(5.5rem, 1.5fr) repeat(
+      2,
+      minmax(0, 1fr)
+    );
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.stepper .btn {
+  padding-inline: 0;
+}
+
+.stepper output {
+  text-align: center;
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.changelog {
   font-size: 0.875rem;
 }
 
@@ -925,11 +1006,10 @@ body.is-webcam-fullscreen .webcam-job {
 
 /* Terminal */
 
-.view-terminal {
-  height: calc(
-    100dvh - var(--header-height) - var(--nav-height) - env(safe-area-inset-top) -
-      env(safe-area-inset-bottom) - 2.5rem
-  );
+/* The output fills the dialog, whatever its length. Basecoat measures the space that an
+   on-screen keyboard leaves. */
+#terminal-drawer > div {
+  height: min(90dvh, var(--_drawer-viewport-height, 100dvh) - 0.5rem);
 }
 
 .terminal {
@@ -978,7 +1058,7 @@ body.is-wide {
 }
 
 /* Cards keep their height; the screen scrolls instead. */
-.is-wide .view:not(.view-terminal) > * {
+.is-wide .view > * {
   flex-shrink: 0;
 }
 

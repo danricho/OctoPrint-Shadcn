@@ -41,9 +41,12 @@ flowchart LR
         app --> files[files.js]
         app --> gcode[gcode.js]
         app --> plugins[plugins.js]
+        app --> history[history.js]
+        app --> settings[settings.js]
+        app --> power[power.js]
         app --> updates[updates.js]
         gcode --> engine[Bundled GCode Viewer engine and worker]
-        app & files & plugins & updates --> client[OctoPrint JS client]
+        app & files & history & plugins & settings & power & updates --> client[OctoPrint JS client]
     end
     client -- REST commands --> api[OctoPrint API]
     socket[Push socket] -- state, temperatures, logs, events, install results --> app
@@ -63,6 +66,7 @@ flowchart LR
 | Path                          | Purpose                                                       |
 | ----------------------------- | ------------------------------------------------------------- |
 | `__init__.py`                 | Plugin class: selection, rendering, cookie, settings, updates |
+| `print_log.py`                | Log of finished prints, free of OctoPrint imports             |
 | `ui_selection.py`             | Selection rules, free of OctoPrint imports                    |
 | `templates/*_index.jinja2`    | The mobile page                                               |
 | `templates/*_navbar.jinja2`   | Switch button in the standard interface                       |
@@ -70,7 +74,10 @@ flowchart LR
 | `static/js/util.js`           | Shared state, dialogs, permissions, formatting                |
 | `static/js/app.js`            | Navigation, socket, status, control, temperatures, more       |
 | `static/js/files.js`          | File browser                                                  |
+| `static/js/history.js`        | Print history below the files                                 |
 | `static/js/plugins.js`        | Plugin installation from a file through Plugin Manager        |
+| `static/js/settings.js`       | Settings dialog and Z offset                                  |
+| `static/js/power.js`          | Printer power through the TPLinkSmartplug plugin              |
 | `static/js/updates.js`        | Update notice and installation through Software Update        |
 | `static/js/changelog.js`      | Shows the changelog in a drawer                               |
 | `static/js/webcam.js`         | Video streams                                                 |
@@ -99,6 +106,15 @@ Paths are relative to `octoprint_shadcn/`.
   plugin, so both interfaces show the same picture. Its scripts load when the viewer is
   first opened. The engine only handles the mouse, so `gcode.js` translates touches into the
   mouse events it expects. This relies on internals that OctoPrint may change.
+- **Z offset through the terminal.** The page sends `M851` and finds the answer in the terminal
+  lines of the push socket, so no code runs on the server for it. A new value is only stored with
+  `M500` after the printer has reported it back.
+- **Smart plugs through another plugin.** Accounts, protocols and firmware differences of the plugs
+  stay in TPLinkSmartplug. The page only calls its API. That API does not check for a running
+  print or a hot hotend, so the page does.
+- **Own print log.** OctoPrint keeps past prints with each file, only hands out the last one, and
+  forgets them with the file. The plugin therefore logs the end of every print in a SQLite database
+  in its data folder. Its version field marks that the older prints have been taken over.
 - **Pinned API version.** Requests ask for the 2.0.0 API format, which has the connector
   based connection API.
 - **Pausing unlocks movement.** This matches the standard interface. Turning the motors off

@@ -1,7 +1,9 @@
 """Tests for the plugin's request handling. Skipped without OctoPrint installed."""
 
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Optional
 
 import pytest
@@ -117,7 +119,7 @@ def test_setup_uses_standard_ui() -> None:
 def test_page_follows_used_plugins() -> None:
     """Enabling or disabling a plugin the page relies on splits the page cache."""
     etags = set()
-    for enabled in ("gcodeviewer", "pluginmanager", "softwareupdate", None):
+    for enabled in (*octoprint_shadcn.USED_PLUGINS, None):
         plugin = ShadcnPlugin()
         plugin._plugin_version = "1"
         plugin._plugin_manager = StubPluginManager([])
@@ -127,7 +129,7 @@ def test_page_follows_used_plugins() -> None:
         for identifier in octoprint_shadcn.USED_PLUGINS:
             assert plugin._has_plugin(identifier) is (identifier == enabled)
         etags.add(tuple(plugin.get_ui_additional_etag([])))
-    assert len(etags) == 4
+    assert len(etags) == len(octoprint_shadcn.USED_PLUGINS) + 1
 
 
 def test_fingerprint_follows_file_contents(tmp_path: Path) -> None:
@@ -158,3 +160,80 @@ def test_update_check_points_to_release_zip() -> None:
         "https://github.com/danricho/OctoPrint-Shadcn"
         "/releases/download/1.0.1/OctoPrint-Shadcn.zip"
     )
+
+
+def make_logging_plugin(folder: Path, entries: dict[str, Any]) -> ShadcnPlugin:
+    """Return a plugin with a data folder, recorded files and collected messages."""
+    plugin = ShadcnPlugin()
+    plugin._identifier = "octoprint_shadcn"
+    plugin._logger = logging.getLogger("test")
+    plugin.messages = []
+    plugin._plugin_manager = SimpleNamespace(
+        send_plugin_message=lambda identifier, data: plugin.messages.append(data)
+    )
+    plugin._file_manager = SimpleNamespace(
+        list_storage_entries=lambda: {"local": entries}
+    )
+    plugin.get_plugin_data_folder = lambda: str(folder)
+    return plugin
+
+
+def make_file(name: str, *prints: tuple[int, bool, Optional[float]]) -> SimpleNamespace:
+    """Return a file with prints given as end time, success and print time."""
+    history = [
+        SimpleNamespace(
+            timestamp=datetime.fromtimestamp(finished, timezone.utc),
+            success=success,
+            printTime=duration,
+        )
+        for finished, success, duration in prints
+    ]
+    metadata = SimpleNamespace(history=history)
+    return SimpleNamespace(name=name, display=name, metadata=metadata)
+
+
+def test_prints_are_logged_and_served(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Older and new prints are listed, newest first, for users who may see files."""
+    folder = SimpleNamespace(
+        name="f", display="f", children={"b": make_file("b", (200, False, None))}
+    )
+    files = {"a": make_file("a", (100, True, 60.0), (300, True, 61.0)), "f": folder}
+    # Threads would make the test depend on timing.
+    monkeypatch.setattr(
+        octoprint_shadcn.threading,
+        "Thread",
+        lambda target, args, daemon: SimpleNamespace(start=lambda: target(*args)),
+    )
+    plugin = make_logging_plugin(tmp_path, files)
+    plugin.on_event("PrintDone", {"name": "too early"})
+    plugin.on_after_startup()
+    plugin.on_event("PrintDone", {"name": "c", "time": 90.5})
+    plugin.on_event("PrintFailed", {"name": "d", "time": 5, "reason": "cancelled"})
+    plugin.on_event("PrintStarted", {"name": "e"})
+    assert len(plugin.messages) == 3
+
+    # A restart must not take over the older prints again.
+    plugin = make_logging_plugin(tmp_path, files)
+    plugin.on_after_startup()
+
+    is_allowed = True
+    monkeypatch.setattr(
+        octoprint_shadcn,
+        "Permissions",
+        SimpleNamespace(FILES_LIST=SimpleNamespace(can=lambda: is_allowed)),
+    )
+    app = flask.Flask(__name__)
+    app.add_url_rule("/", view_func=lambda: plugin.on_api_get(flask.request))
+    answer = app.test_client().get("/?limit=4").json
+    assert answer["total"] == 5
+    assert [(item["name"], item["result"]) for item in answer["prints"]] == [
+        ("d", "cancelled"),
+        ("c", "done"),
+        ("a", "done"),
+        ("b", "unfinished"),
+    ]
+    assert app.test_client().get("/?limit=-1").json["prints"] == []
+    is_allowed = False
+    assert app.test_client().get("/?limit=4").status_code == 403

@@ -47,6 +47,8 @@
       <symbol id="icon-play" viewBox="0 0 24 24"><path d="m6 3 14 9-14 9Z" /></symbol>
       <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M7 4h3v16H7ZM14 4h3v16h-3Z" /></symbol>
       <symbol id="icon-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" /></symbol>
+      <symbol id="icon-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="icon-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></symbol>
       <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></symbol>
       <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5" /></symbol>
       <symbol id="icon-expand" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" /></symbol>
@@ -314,7 +316,12 @@
         <button type="button" class="btn folder-up" data-variant="ghost" id="folder-up" hidden>{{ icon("left") }} <span id="folder-path"></span></button>
         <ul class="file-list" id="file-list"></ul>
         <p class="muted centered" id="file-empty" hidden></p>
+        <button type="button" class="btn" data-variant="outline" id="file-more" hidden></button>
         <p class="muted centered" id="file-usage"></p>
+        <h2 class="section-title">Print history</h2>
+        <ul class="file-list" id="history-list"></ul>
+        <p class="muted centered" id="history-message" hidden></p>
+        <button type="button" class="btn" data-variant="outline" id="history-more" hidden></button>
       </section>
 
       <!-- More -->
@@ -333,61 +340,29 @@
             </section>
           </article>
         {% endif %}
+        {% if has_smart_plug %}
+          <article class="card" id="power-card" data-permission="PLUGIN_TPLINKSMARTPLUG_CONTROL" hidden>
+            <header><h2>Printer power</h2></header>
+            <section class="stack">
+              <div class="stack" id="power-list"></div>
+              <p class="notice" id="power-message" role="status" hidden></p>
+            </section>
+          </article>
+        {% endif %}
         <article class="card" data-permission="CONNECTION">
           <header>
             <h2>Printer connection</h2>
             <p id="connection-state"></p>
           </header>
           <section class="stack">
-            <div class="stack" id="connection-form">
-              <div class="field">
-                <label for="connection-connector">Connection type</label>
-                <select id="connection-connector"></select>
-              </div>
-              <div class="stack" id="connection-parameters"></div>
-              <div class="field">
-                <label for="connection-profile">Printer profile</label>
-                <select id="connection-profile"></select>
-              </div>
-              <button type="button" class="btn" id="connection-connect">Connect</button>
-            </div>
+            <button type="button" class="btn" id="connection-connect" hidden>Connect</button>
             <button type="button" class="btn" data-variant="outline" id="connection-disconnect" hidden>Disconnect</button>
           </section>
         </article>
 
-        <a class="btn menu-button" data-variant="outline" href="#terminal" data-permission="MONITOR_TERMINAL">Terminal {{ icon("right") }}</a>
-
-        <article class="card">
-          <header><h2>Appearance</h2></header>
-          <section>
-            <div class="segmented" role="radiogroup" aria-label="Theme" id="theme">
-              <label><input type="radio" name="theme" value="auto" checked /><span>Auto</span></label>
-              <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
-              <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
-            </div>
-          </section>
-        </article>
-
-        <article class="card" id="system-card" data-permission="SYSTEM" hidden>
-          <header><h2>System</h2></header>
-          <section class="stack" id="system-list"></section>
-        </article>
-
-        {% if has_plugin_manager %}
-          <article class="card" id="plugin-card" data-permission="PLUGIN_PLUGINMANAGER_INSTALL">
-            <header>
-              <h2>Install plugin from file</h2>
-              <p>Also updates a plugin that is already installed</p>
-            </header>
-            <section class="stack">
-              <button type="button" class="btn" data-variant="outline" id="plugin-choose">{{ icon("upload") }} Choose zip</button>
-              <input type="file" id="plugin-input" accept=".zip,application/zip" hidden />
-              <div class="progress" id="plugin-bar" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
-              <p class="notice" id="plugin-message" role="status" hidden></p>
-              <button type="button" class="btn" id="plugin-restart" hidden>{{ icon("refresh") }} Restart OctoPrint</button>
-            </section>
-          </article>
-        {% endif %}
+        <button type="button" class="btn menu-button" data-variant="outline" id="terminal-open" data-permission="MONITOR_TERMINAL">Terminal {{ icon("right") }}</button>
+        <button type="button" class="btn menu-button" data-variant="outline" id="settings-open">Settings {{ icon("right") }}</button>
+        <button type="button" class="btn menu-button" data-variant="outline" id="system-open" data-permission="SYSTEM" hidden>System {{ icon("right") }}</button>
 
         <article class="card">
           <header>
@@ -401,19 +376,6 @@
           </section>
         </article>
         <p class="muted centered"><a class="text-link" href="https://octoprint.org" target="_blank" rel="noopener">OctoPrint {{ version.display|e }}</a> · <a class="text-link" href="{{ github_url|e }}" target="_blank" rel="noopener">Shadcn UI {{ shadcn_version|e }}</a> · <button type="button" class="text-link" id="changelog-open">Changelog</button></p>
-      </section>
-
-      <!-- Terminal -->
-      <section class="view view-terminal" data-view="terminal" hidden>
-        <div class="toolbar">
-          <a class="btn" data-variant="ghost" href="#more">{{ icon("left") }} Back</a>
-          <label class="switch-row"><input class="input" type="checkbox" role="switch" id="terminal-filter" checked /> Hide routine messages</label>
-        </div>
-        <pre class="terminal" id="terminal-output" tabindex="0" aria-label="Terminal output"></pre>
-        <form class="toolbar" id="terminal-form" data-permission="CONTROL">
-          <input class="input" type="text" id="terminal-command" placeholder="G-code command" aria-label="G-code command" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" />
-          <button type="submit" class="btn" data-requires="operational">Send</button>
-        </form>
       </section>
     </main>
 
@@ -496,7 +458,113 @@
       </div>
     </dialog>
 
-    <dialog class="drawer" id="changelog-drawer" aria-labelledby="changelog-title">
+    <dialog class="drawer drawer-scroll" id="terminal-drawer" aria-labelledby="terminal-title">
+      <div>
+        <header><h2 id="terminal-title">Terminal</h2></header>
+        <div class="drawer-body stack">
+          <label class="switch-row"><input class="input" type="checkbox" role="switch" id="terminal-filter" checked /> Hide routine messages</label>
+          <pre class="terminal" id="terminal-output" tabindex="0" aria-label="Terminal output"></pre>
+          <form class="toolbar" id="terminal-form" data-permission="CONTROL">
+            <input class="input" type="text" id="terminal-command" placeholder="G-code command" aria-label="G-code command" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" />
+            <button type="submit" class="btn" data-requires="operational">Send</button>
+          </form>
+        </div>
+        <footer>
+          <button type="button" class="btn" data-variant="outline" id="terminal-close" autofocus>Close</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <dialog class="drawer drawer-scroll" id="settings-drawer" aria-labelledby="settings-title">
+      <div>
+        <header><h2 id="settings-title">Settings</h2></header>
+        <div class="drawer-body stack">
+          <article class="card" id="z-offset-card" data-permission="CONTROL MONITOR_TERMINAL">
+            <header>
+              <h2>Z offset</h2>
+              <p>A lower value moves the nozzle closer to the bed</p>
+            </header>
+            <section class="stack">
+              <div class="stepper">
+                <button type="button" class="btn" data-variant="outline" data-z-step="-0.05" aria-label="Lower by 0.05 mm">−0.05</button>
+                <button type="button" class="btn" data-variant="outline" data-z-step="-0.01" aria-label="Lower by 0.01 mm">−0.01</button>
+                <output id="z-offset-value">–</output>
+                <button type="button" class="btn" data-variant="outline" data-z-step="0.01" aria-label="Raise by 0.01 mm">+0.01</button>
+                <button type="button" class="btn" data-variant="outline" data-z-step="0.05" aria-label="Raise by 0.05 mm">+0.05</button>
+              </div>
+              <p class="notice" id="z-offset-message" role="status" hidden></p>
+              <div class="button-row">
+                <button type="button" class="btn" data-variant="outline" id="z-offset-read">Read again</button>
+                <button type="button" class="btn" id="z-offset-save">Save</button>
+              </div>
+            </section>
+          </article>
+
+          <article class="card" id="connection-card" data-permission="CONNECTION">
+            <header>
+              <h2>Connection</h2>
+              <p>Used the next time you tap Connect</p>
+            </header>
+            <section class="stack" id="connection-settings">
+              <div class="field">
+                <label for="connection-connector">Connection type</label>
+                <select id="connection-connector"></select>
+              </div>
+              <div class="stack" id="connection-parameters"></div>
+              <div class="field">
+                <label for="connection-profile">Printer profile</label>
+                <select id="connection-profile"></select>
+              </div>
+            </section>
+          </article>
+
+          <article class="card">
+            <header><h2>Appearance</h2></header>
+            <section>
+              <div class="segmented" role="radiogroup" aria-label="Theme" id="theme">
+                <label><input type="radio" name="theme" value="auto" checked /><span>Auto</span></label>
+                <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+                <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
+              </div>
+            </section>
+          </article>
+
+          {% if has_plugin_manager %}
+            <article class="card" id="plugin-card" data-permission="PLUGIN_PLUGINMANAGER_INSTALL">
+              <header>
+                <h2>Install plugin from file</h2>
+                <p>Also updates a plugin that is already installed</p>
+              </header>
+              <section class="stack">
+                <button type="button" class="btn" data-variant="outline" id="plugin-choose">{{ icon("upload") }} Choose zip</button>
+                <input type="file" id="plugin-input" accept=".zip,application/zip" hidden />
+                <div class="progress" id="plugin-bar" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
+                <p class="notice" id="plugin-message" role="status" hidden></p>
+                <button type="button" class="btn" id="plugin-restart" hidden>{{ icon("refresh") }} Restart OctoPrint</button>
+              </section>
+            </article>
+          {% endif %}
+        </div>
+        <footer>
+          <button type="button" class="btn" data-variant="outline" id="settings-close" autofocus>Close</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <dialog class="drawer drawer-scroll" id="system-drawer" aria-labelledby="system-title">
+      <div>
+        <header>
+          <h2 id="system-title">System</h2>
+          <p>Every action asks before it runs</p>
+        </header>
+        <div class="drawer-body stack" id="system-list"></div>
+        <footer>
+          <button type="button" class="btn" data-variant="outline" id="system-close" autofocus>Close</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <dialog class="drawer drawer-scroll" id="changelog-drawer" aria-labelledby="changelog-title">
       <div>
         <header><h2 id="changelog-title">Changelog</h2></header>
         <div class="drawer-body changelog" id="changelog-content"></div>
@@ -526,7 +594,7 @@
       </form>
     </dialog>
 
-    <div id="toaster" class="toaster" data-align="center"></div>
+    <div id="toaster" class="toaster" data-align="center" popover="manual"></div>
 
     <script>
       window.shadcnUiConfig = {
@@ -553,7 +621,7 @@
     {% assets "js_client_core" %}
       <script src="{{ ASSET_URL }}"></script>
     {% endassets %}
-    {% for file in ["vendor/basecoat/basecoat.min.js", "vendor/basecoat/toast.min.js", "vendor/basecoat/drawer.min.js", "vendor/basecoat/range.min.js", "js/util.js", "js/webcam.js", "js/chart.js", "js/gcode.js", "js/files.js", "js/plugins.js", "js/updates.js", "js/changelog.js", "js/app.js"] %}
+    {% for file in ["vendor/basecoat/basecoat.min.js", "vendor/basecoat/toast.min.js", "vendor/basecoat/drawer.min.js", "vendor/basecoat/range.min.js", "js/util.js", "js/webcam.js", "js/chart.js", "js/gcode.js", "js/files.js", "js/history.js", "js/plugins.js", "js/settings.js", "js/power.js", "js/updates.js", "js/changelog.js", "js/app.js"] %}
       <script src="{{ url_for(asset, filename=file) }}?v={{ asset_hash }}"></script>
     {% endfor %}
   </body>

@@ -123,7 +123,14 @@
   }
 
   function toast(category, title, description) {
-    byId("toaster").toast?.({ category, title, description });
+    const toaster = byId("toaster");
+    if (toaster.showPopover) {
+      // Showing it again puts it above a dialog that was opened later.
+      const isShown = toaster.matches(":popover-open");
+      if (isShown && document.querySelector("dialog[open]")) toaster.hidePopover();
+      if (!toaster.matches(":popover-open")) toaster.showPopover();
+    }
+    toaster.toast?.({ category, title, description });
   }
 
   // Turns a rejected request into a message. Uploads reject with an array.

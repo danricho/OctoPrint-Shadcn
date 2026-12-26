@@ -1,20 +1,35 @@
 """Phone-first alternative web interface for OctoPrint."""
 
 import hashlib
+import threading
+import time
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import flask
 import octoprint.plugin
+from octoprint.access.permissions import Permissions
+from octoprint.events import Events
 
+from .print_log import (
+    RESULT_DONE,
+    RESULT_UNFINISHED,
+    PrintLog,
+    PrintRecord,
+    classify_result,
+)
 from .ui_selection import MODE_AUTO, normalize_choice, use_mobile_ui
 
 UI_COOKIE = "shadcn_ui"
 UI_COOKIE_MAX_AGE = 365 * 24 * 60 * 60
 PACKAGE_FOLDER = Path(__file__).parent
-# Bundled plugins that parts of the page rely on. Each part is left out without its plugin.
-USED_PLUGINS = ("gcodeviewer", "pluginmanager", "softwareupdate")
+# Plugins that parts of the page rely on. Each part is left out without its plugin. All but
+# tplinksmartplug come with OctoPrint.
+USED_PLUGINS = ("gcodeviewer", "pluginmanager", "softwareupdate", "tplinksmartplug")
+# Most prints handed out in one answer.
+MAX_LISTED_PRINTS = 1000
 GITHUB_USER = "danricho"
 GITHUB_REPO = "OctoPrint-Shadcn"
 GITHUB_URL = f"https://github.com/{GITHUB_USER}/{GITHUB_REPO}"
@@ -31,13 +46,35 @@ def fingerprint_files(root: Path) -> str:
     return digest.hexdigest()[:12]
 
 
+def iterate_history(entries: dict[str, Any]) -> Iterator[PrintRecord]:
+    """Yield the prints that OctoPrint has recorded for files, folder by folder."""
+    for entry in entries.values():
+        yield from iterate_history(getattr(entry, "children", None) or {})
+        metadata = getattr(entry, "metadata", None)
+        for item in metadata.history if metadata else ():
+            yield PrintRecord(
+                name=entry.display or entry.name,
+                finished=item.timestamp.timestamp(),
+                duration=item.printTime,
+                result=RESULT_DONE if item.success else RESULT_UNFINISHED,
+            )
+
+
 class ShadcnPlugin(
     octoprint.plugin.UiPlugin,
     octoprint.plugin.SettingsPlugin,
     octoprint.plugin.TemplatePlugin,
     octoprint.plugin.AssetPlugin,
+    octoprint.plugin.StartupPlugin,
+    octoprint.plugin.EventHandlerPlugin,
+    octoprint.plugin.SimpleApiPlugin,
 ):
-    """Serves the mobile interface and the controls to switch to and from it."""
+    """Serves the mobile interface and logs finished prints for it."""
+
+    def __init__(self) -> None:
+        """Start without a print log, whose folder is only known after startup."""
+        super().__init__()
+        self._print_log: Optional[PrintLog] = None
 
     # ~~ SettingsPlugin
 
@@ -107,6 +144,7 @@ class ShadcnPlugin(
                 github_url=GITHUB_URL,
                 asset_hash=fingerprint_files(PACKAGE_FOLDER),
                 has_gcode_viewer=self._has_plugin("gcodeviewer"),
+                has_smart_plug=self._has_plugin("tplinksmartplug"),
                 has_plugin_manager=self._has_plugin("pluginmanager"),
                 has_software_update=self._has_plugin("softwareupdate"),
                 **render_kwargs,
@@ -124,6 +162,65 @@ class ShadcnPlugin(
     def get_ui_preemptive_caching_enabled(self) -> bool:
         """Skip caching at server startup, the page is cheap to render."""
         return False
+
+    # ~~ StartupPlugin
+
+    def on_after_startup(self) -> None:
+        """Open the print log and fill it with older prints the first time."""
+        try:
+            log = PrintLog(Path(self.get_plugin_data_folder()) / "prints.db")
+            needs_import = log.needs_import()
+        except Exception:
+            self._logger.exception("Could not open the print log")
+            return
+        self._print_log = log
+        if needs_import:
+            # Reading the records of many files takes a while on a Pi.
+            threading.Thread(
+                target=self._import_history, args=(log, time.time()), daemon=True
+            ).start()
+
+    # ~~ EventHandlerPlugin
+
+    def on_event(self, event: str, payload: Any) -> None:
+        """Log every print that ends."""
+        if event not in (Events.PRINT_DONE, Events.PRINT_FAILED):
+            return
+        if self._print_log is None or not payload:
+            return
+        try:
+            self._print_log.add(
+                PrintRecord(
+                    name=payload.get("name") or "",
+                    finished=time.time(),
+                    duration=payload.get("time") or None,
+                    result=classify_result(
+                        event == Events.PRINT_DONE, payload.get("reason")
+                    ),
+                )
+            )
+        except Exception:
+            self._logger.exception("Could not log the print")
+            return
+        self._announce_prints()
+
+    # ~~ SimpleApiPlugin
+
+    def is_api_protected(self) -> bool:
+        """Leave access to the permission check, as guests may be allowed to see files."""
+        return False
+
+    def on_api_get(self, request: flask.Request) -> flask.Response:
+        """Return the latest prints and the number of all prints."""
+        if not Permissions.FILES_LIST.can():
+            flask.abort(403)
+        if self._print_log is None:
+            flask.abort(503, description="The print log is not available.")
+        limit = request.args.get("limit", default=0, type=int)
+        limit = min(max(limit, 0), MAX_LISTED_PRINTS)
+        return flask.jsonify(
+            prints=self._print_log.get_latest(limit), total=self._print_log.count()
+        )
 
     # ~~ Software update hook
 
@@ -146,6 +243,33 @@ class ShadcnPlugin(
         }
 
     # ~~ Helpers
+
+    def _import_history(self, log: PrintLog, before: float) -> None:
+        """Take over the prints that OctoPrint recorded before the given time.
+
+        Later ones are logged by this plugin itself.
+        """
+        try:
+            storages = self._file_manager.list_storage_entries()
+            records = [
+                record
+                for entries in storages.values()
+                for record in iterate_history(entries)
+                if record.finished < before
+            ]
+            log.import_records(records)
+        except Exception:
+            # It is tried again at the next start.
+            self._logger.exception("Could not take over older prints")
+            return
+        self._logger.info("Took over %d older prints", len(records))
+        self._announce_prints()
+
+    def _announce_prints(self) -> None:
+        """Tell open pages that the print log has changed."""
+        self._plugin_manager.send_plugin_message(
+            self._identifier, {"type": "prints_changed"}
+        )
 
     def _has_plugin(self, identifier: str) -> bool:
         """Tell whether a plugin that a part of the page relies on is enabled."""

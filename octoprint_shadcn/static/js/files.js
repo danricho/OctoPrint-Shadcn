@@ -4,10 +4,13 @@
 
   const ui = window.shadcnUi;
   const { byId, createElement } = ui;
+  // Files shown at first, and added by every tap on "More". Folders are always shown.
+  const pageSize = 6;
 
   let storages = {};
   let storageKey = ui.readPreference("shadcnUiStorage", "local");
   let folderPath = "";
+  let visibleCount = pageSize;
   let selected = null;
   let isStale = true;
   let isLoaded = false;
@@ -99,7 +102,11 @@
       );
     }
 
-    byId("file-list").replaceChildren(...sortEntries(entries).map(createRow));
+    const folderCount = entries.filter((entry) => entry.type === "folder").length;
+    const shown = sortEntries(entries).slice(0, folderCount + visibleCount);
+    byId("file-list").replaceChildren(...shown.map(createRow));
+    byId("file-more").hidden = shown.length === entries.length;
+    byId("file-more").textContent = `More (${entries.length - shown.length})`;
     const empty = byId("file-empty");
     empty.hidden = entries.length > 0;
     if (query) empty.textContent = "No files match your search.";
@@ -138,10 +145,16 @@
     }
   }
 
+  // Draws the list from its start again, after a search or in another order.
+  function restart() {
+    visibleCount = pageSize;
+    render();
+  }
+
   function openFolder(path) {
     folderPath = path;
     byId("file-search").value = "";
-    render();
+    restart();
     byId("app").scrollTop = 0;
   }
 
@@ -268,10 +281,14 @@
     if (isStale) load();
   }
 
-  byId("file-search").addEventListener("input", render);
+  byId("file-search").addEventListener("input", restart);
   byId("file-sort").value = ui.readPreference("shadcnUiSort", "date");
   byId("file-sort").addEventListener("change", (event) => {
     ui.writePreference("shadcnUiSort", event.target.value);
+    restart();
+  });
+  byId("file-more").addEventListener("click", () => {
+    visibleCount += pageSize;
     render();
   });
   byId("file-storage").addEventListener("change", (event) => {
