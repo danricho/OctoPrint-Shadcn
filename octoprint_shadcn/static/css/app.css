@@ -677,6 +677,57 @@ body.is-webcam-fullscreen .webcam-job {
   color: var(--destructive);
 }
 
+.photo-thumbnail {
+  position: relative;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.file-list .photo-thumbnail img {
+  object-fit: cover;
+  background: var(--muted);
+}
+
+.photo-result {
+  position: absolute;
+  right: -0.25rem;
+  bottom: -0.25rem;
+  display: flex;
+  padding: 0.125rem;
+  border: 2px solid var(--background);
+  border-radius: 50%;
+}
+
+/* The picture must not shine through the tint of the result colours. */
+.file-list .photo-result {
+  background: var(--muted);
+}
+
+.photo-result .icon {
+  width: 0.75rem;
+  height: 0.75rem;
+  stroke-width: 3;
+}
+
+.photo-frame {
+  display: flex;
+  justify-content: center;
+}
+
+.photo-frame img {
+  max-width: 100%;
+  max-height: 65dvh;
+  object-fit: contain;
+  border-radius: var(--radius);
+}
+
+/* A square box has room for the picture in both directions. */
+.photo-frame[data-rotated="true"] img {
+  width: min(100%, 65dvh);
+  aspect-ratio: 1;
+}
+
 .file-list .badge {
   flex-shrink: 0;
 }

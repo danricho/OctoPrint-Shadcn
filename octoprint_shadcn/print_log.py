@@ -36,6 +36,12 @@ def classify_result(is_success: bool, reason: Optional[str] = None) -> str:
     return RESULT_CANCELLED if reason == "cancelled" else RESULT_FAILED
 
 
+def describe_orientation(flip_h: bool, flip_v: bool, rotate_90: bool) -> str:
+    """Return a letter for each correction that a camera's pictures need."""
+    corrections = {"h": flip_h, "v": flip_v, "r": rotate_90}
+    return "".join(letter for letter, is_needed in corrections.items() if is_needed)
+
+
 class PrintLog:
     """Stores the prints. Every call opens the file anew, so any thread may use it."""
 
@@ -48,6 +54,11 @@ class PrintLog:
                 "id INTEGER PRIMARY KEY, name TEXT NOT NULL, finished REAL NOT NULL, "
                 "duration REAL, result TEXT NOT NULL)"
             )
+            # Logs from before version 1.3.0 lack this column. It is null without a
+            # picture, and otherwise tells how to turn it, as in describe_orientation.
+            columns = connection.execute("PRAGMA table_info(prints)").fetchall()
+            if "photo" not in [column[1] for column in columns]:
+                connection.execute("ALTER TABLE prints ADD COLUMN photo TEXT")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -65,10 +76,29 @@ class PrintLog:
             [asdict(record) for record in records],
         )
 
-    def add(self, record: PrintRecord) -> None:
-        """Add a print."""
+    def add(self, record: PrintRecord) -> int:
+        """Add a print and return its number."""
         with self._connect() as connection:
             self._insert(connection, [record])
+            return connection.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+    def set_photo(self, print_id: int, orientation: str) -> None:
+        """Remember that there is a picture of a print, and how to turn it."""
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE prints SET photo = ? WHERE id = ?", (orientation, print_id)
+            )
+
+    def drop_old_photos(self, kept: int) -> list[int]:
+        """Forget all but the latest pictures and return the numbers of their prints."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT id FROM prints WHERE photo IS NOT NULL "
+                "ORDER BY finished DESC, id DESC LIMIT -1 OFFSET ?",
+                (kept,),
+            ).fetchall()
+            connection.executemany("UPDATE prints SET photo = NULL WHERE id = ?", rows)
+        return [row[0] for row in rows]
 
     def needs_import(self) -> bool:
         """Tell whether older prints still have to be taken over."""
@@ -87,7 +117,7 @@ class PrintLog:
         with self._connect() as connection:
             connection.row_factory = sqlite3.Row
             rows = connection.execute(
-                "SELECT id, name, finished, duration, result FROM prints "
+                "SELECT id, name, finished, duration, result, photo FROM prints "
                 "ORDER BY finished DESC, id DESC LIMIT ?",
                 (limit,),
             ).fetchall()

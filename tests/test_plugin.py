@@ -175,6 +175,7 @@ def make_logging_plugin(folder: Path, entries: dict[str, Any]) -> ShadcnPlugin:
         list_storage_entries=lambda: {"local": entries}
     )
     plugin.get_plugin_data_folder = lambda: str(folder)
+    plugin._settings = SimpleNamespace(global_get_boolean=lambda path: True)
     return plugin
 
 
@@ -206,23 +207,44 @@ def test_prints_are_logged_and_served(
         "Thread",
         lambda target, args, daemon: SimpleNamespace(start=lambda: target(*args)),
     )
+    taken = []
+
+    def take_snapshot(name: str) -> list[bytes]:
+        """Return a picture for the first print and an error page after that."""
+        taken.append(name)
+        return [b"\xff\xd8"] if len(taken) == 1 else [b"error"]
+
+    config = SimpleNamespace(
+        name="cam", canSnapshot=True, flipH=False, flipV=True, rotate90=False
+    )
+    webcam = SimpleNamespace(
+        config=config,
+        providerPlugin=SimpleNamespace(take_webcam_snapshot=take_snapshot),
+    )
+    monkeypatch.setattr(octoprint_shadcn, "get_snapshot_webcam", lambda: webcam)
     plugin = make_logging_plugin(tmp_path, files)
     plugin.on_event("PrintDone", {"name": "too early"})
     plugin.on_after_startup()
     plugin.on_event("PrintDone", {"name": "c", "time": 90.5})
     plugin.on_event("PrintFailed", {"name": "d", "time": 5, "reason": "cancelled"})
     plugin.on_event("PrintStarted", {"name": "e"})
-    assert len(plugin.messages) == 3
+    # One for the import, one for each print, and one for the picture.
+    assert len(plugin.messages) == 4
+    assert taken == ["cam", "cam"]
 
     # A restart must not take over the older prints again.
     plugin = make_logging_plugin(tmp_path, files)
     plugin.on_after_startup()
 
     is_allowed = True
+    may_watch = True
     monkeypatch.setattr(
         octoprint_shadcn,
         "Permissions",
-        SimpleNamespace(FILES_LIST=SimpleNamespace(can=lambda: is_allowed)),
+        SimpleNamespace(
+            FILES_LIST=SimpleNamespace(can=lambda: is_allowed),
+            WEBCAM=SimpleNamespace(can=lambda: may_watch),
+        ),
     )
     app = flask.Flask(__name__)
     app.add_url_rule("/", view_func=lambda: plugin.on_api_get(flask.request))
@@ -234,6 +256,16 @@ def test_prints_are_logged_and_served(
         ("a", "done"),
         ("b", "unfinished"),
     ]
+    assert [item["photo"] for item in answer["prints"]] == [None, "v", None, None]
+    photo_url = f"/?photo={answer['prints'][1]['id']}"
+    photo = app.test_client().get(photo_url)
+    assert (photo.data, photo.mimetype) == (b"\xff\xd8", "image/jpeg")
+    for query in ("999", "../prints.db"):
+        assert app.test_client().get(f"/?photo={query}").status_code == 404
+    may_watch = False
+    assert app.test_client().get(photo_url).status_code == 403
+    prints = app.test_client().get("/?limit=4").json["prints"]
+    assert not any(item["photo"] for item in prints)
     assert app.test_client().get("/?limit=-1").json["prints"] == []
     is_allowed = False
     assert app.test_client().get("/?limit=4").status_code == 403

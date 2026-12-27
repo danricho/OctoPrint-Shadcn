@@ -12,6 +12,7 @@ import flask
 import octoprint.plugin
 from octoprint.access.permissions import Permissions
 from octoprint.events import Events
+from octoprint.webcams import get_snapshot_webcam
 
 from .print_log import (
     RESULT_DONE,
@@ -19,7 +20,9 @@ from .print_log import (
     PrintLog,
     PrintRecord,
     classify_result,
+    describe_orientation,
 )
+from .print_photos import PrintPhotos
 from .ui_selection import MODE_AUTO, normalize_choice, use_mobile_ui
 
 UI_COOKIE = "shadcn_ui"
@@ -30,6 +33,8 @@ PACKAGE_FOLDER = Path(__file__).parent
 USED_PLUGINS = ("gcodeviewer", "pluginmanager", "softwareupdate", "tplinksmartplug")
 # Most prints handed out in one answer.
 MAX_LISTED_PRINTS = 1000
+# Pictures of prints kept on disk, usually a few hundred kilobytes each.
+MAX_PHOTOS = 200
 GITHUB_USER = "danricho"
 GITHUB_REPO = "OctoPrint-Shadcn"
 GITHUB_URL = f"https://github.com/{GITHUB_USER}/{GITHUB_REPO}"
@@ -75,6 +80,7 @@ class ShadcnPlugin(
         """Start without a print log, whose folder is only known after startup."""
         super().__init__()
         self._print_log: Optional[PrintLog] = None
+        self._photos: Optional[PrintPhotos] = None
 
     # ~~ SettingsPlugin
 
@@ -168,7 +174,9 @@ class ShadcnPlugin(
     def on_after_startup(self) -> None:
         """Open the print log and fill it with older prints the first time."""
         try:
-            log = PrintLog(Path(self.get_plugin_data_folder()) / "prints.db")
+            folder = Path(self.get_plugin_data_folder())
+            log = PrintLog(folder / "prints.db")
+            self._photos = PrintPhotos(folder / "photos")
             needs_import = log.needs_import()
         except Exception:
             self._logger.exception("Could not open the print log")
@@ -183,13 +191,13 @@ class ShadcnPlugin(
     # ~~ EventHandlerPlugin
 
     def on_event(self, event: str, payload: Any) -> None:
-        """Log every print that ends."""
+        """Log every print that ends, and take a picture of it."""
         if event not in (Events.PRINT_DONE, Events.PRINT_FAILED):
             return
         if self._print_log is None or not payload:
             return
         try:
-            self._print_log.add(
+            print_id = self._print_log.add(
                 PrintRecord(
                     name=payload.get("name") or "",
                     finished=time.time(),
@@ -203,6 +211,10 @@ class ShadcnPlugin(
             self._logger.exception("Could not log the print")
             return
         self._announce_prints()
+        # The camera may take a while to answer.
+        threading.Thread(
+            target=self._take_photo, args=(print_id,), daemon=True
+        ).start()
 
     # ~~ SimpleApiPlugin
 
@@ -211,16 +223,25 @@ class ShadcnPlugin(
         return False
 
     def on_api_get(self, request: flask.Request) -> flask.Response:
-        """Return the latest prints and the number of all prints."""
+        """Return the latest prints and the number of all prints, or one picture."""
         if not Permissions.FILES_LIST.can():
             flask.abort(403)
-        if self._print_log is None:
+        if self._print_log is None or self._photos is None:
             flask.abort(503, description="The print log is not available.")
+        can_see_photos = Permissions.WEBCAM.can()
+        if "photo" in request.args:
+            if not can_see_photos:
+                flask.abort(403)
+            path = self._photos.get_path(request.args.get("photo", 0, type=int))
+            if not path.is_file():
+                flask.abort(404)
+            return flask.send_file(path, mimetype="image/jpeg")
         limit = request.args.get("limit", default=0, type=int)
         limit = min(max(limit, 0), MAX_LISTED_PRINTS)
-        return flask.jsonify(
-            prints=self._print_log.get_latest(limit), total=self._print_log.count()
-        )
+        prints = self._print_log.get_latest(limit)
+        if not can_see_photos:
+            prints = [{**item, "photo": None} for item in prints]
+        return flask.jsonify(prints=prints, total=self._print_log.count())
 
     # ~~ Software update hook
 
@@ -263,6 +284,27 @@ class ShadcnPlugin(
             self._logger.exception("Could not take over older prints")
             return
         self._logger.info("Took over %d older prints", len(records))
+        self._announce_prints()
+
+    def _take_photo(self, print_id: int) -> None:
+        """Take a picture of a print that has just ended, if a camera can do that."""
+        if not self._settings.global_get_boolean(["webcam", "webcamEnabled"]):
+            return
+        try:
+            webcam = get_snapshot_webcam()
+            if webcam is None or not webcam.config.canSnapshot:
+                return
+            config = webcam.config
+            chunks = webcam.providerPlugin.take_webcam_snapshot(config.name)
+            self._photos.save(print_id, chunks)
+            self._print_log.set_photo(
+                print_id,
+                describe_orientation(config.flipH, config.flipV, config.rotate90),
+            )
+            self._photos.delete(self._print_log.drop_old_photos(MAX_PHOTOS))
+        except Exception:
+            self._logger.exception("Could not take a picture of the print")
+            return
         self._announce_prints()
 
     def _announce_prints(self) -> None:

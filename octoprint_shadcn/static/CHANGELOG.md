@@ -2,6 +2,13 @@
 
 Newest version first. Version numbers match `pyproject.toml`.
 
+## 1.3.0 - 2026-12-27
+
+### Added
+
+- Pictures in the print history: when a print ends, the plugin takes one with the camera. The history
+  shows it small, and large after a tap. Needs a snapshot address in OctoPrint's webcam settings.
+
 ## 1.2.0 - 2026-12-27
 
 ### Added

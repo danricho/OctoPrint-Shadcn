@@ -133,7 +133,12 @@ below the files, **More** shows older ones. The log stays when a file is deleted
   still exist. OctoPrint does not tell cancelled from failed prints there, so both show as **Not
   finished**, without a print time.
 - A print that ends because OctoPrint itself stops, for example in a power cut, is not logged.
-- The log is `data/octoprint_shadcn/prints.db` in OctoPrint's folder and part of its backups.
+- When a print ends, also a cancelled or failed one, the plugin takes a picture with the camera. Tap
+  the print to see it large. This needs a **Snapshot URL** in OctoPrint's settings under **Classic
+  Webcam**, or another camera plugin that can take snapshots. The latest 200 pictures are kept, for
+  users who may see the webcam.
+- The log is `data/octoprint_shadcn/prints.db` in OctoPrint's folder. The pictures are in `photos`
+  next to it. Both are part of OctoPrint's backups.
 
 ## Z offset
 

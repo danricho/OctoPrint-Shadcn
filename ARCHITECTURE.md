@@ -1,7 +1,7 @@
 # Architecture
 
 The plugin replaces the page OctoPrint serves at `/` through the official `UiPlugin`
-mixin. It adds no API endpoints: the page talks to OctoPrint's own REST API and push
+mixin. Its only API endpoint serves the print history. For the rest, the page talks to OctoPrint's own REST API and push
 socket.
 
 ## Choosing the interface
@@ -69,6 +69,7 @@ flowchart LR
 | ----------------------------- | ------------------------------------------------------------- |
 | `__init__.py`                 | Plugin class: selection, rendering, cookie, settings, updates |
 | `print_log.py`                | Log of finished prints, free of OctoPrint imports             |
+| `print_photos.py`             | Pictures of finished prints, free of OctoPrint imports        |
 | `ui_selection.py`             | Selection rules, free of OctoPrint imports                    |
 | `templates/*_index.jinja2`    | The mobile page                                               |
 | `templates/*_navbar.jinja2`   | Switch button in the standard interface                       |
@@ -128,6 +129,9 @@ Paths are relative to `octoprint_shadcn/`.
 - **Own print log.** OctoPrint keeps past prints with each file, only hands out the last one, and
   forgets them with the file. The plugin therefore logs the end of every print in a SQLite database
   in its data folder. Its version field marks that the older prints have been taken over.
+- **Pictures of prints.** OctoPrint's camera interface takes them in a thread, so a slow camera does
+  not hold up other events. They are stored as the camera sends them. The log keeps the camera's
+  flips and rotation of that moment, and the page applies them, so no image library is needed.
 - **Pinned API version.** Requests ask for the 2.0.0 API format, which has the connector
   based connection API.
 - **Pausing unlocks movement.** This matches the standard interface. Turning the motors off
