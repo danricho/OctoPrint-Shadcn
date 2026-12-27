@@ -2,6 +2,30 @@
 
 Newest version first. Version numbers match `pyproject.toml`.
 
+## 1.2.0 - 2026-12-27
+
+### Added
+
+- Layout dialog in the settings: changes the order of the cards and moves them between the screens
+  and the settings. A card can be in several places. The layout is saved with the user's account. A
+  screen without cards is hidden.
+- Setting for one, two or three screens side by side, saved per device.
+
+### Changed
+
+- **Connect printer** on the Status screen connects right away instead of opening the More screen.
+- The connection type, port, baud rate and printer profile moved from the settings to the printer
+  connection card. They show while the printer is disconnected.
+- Printer power has a Disconnect button. The printer has to be disconnected before it can be turned
+  off, and both are locked during a print and while the hotend is hot.
+- The cards History and Presets are now called Temp history and Temp presets.
+
+### Fixed
+
+- A changed connection type, port, baud rate or printer profile was forgotten when the page was
+  reloaded. Connecting now also saves it in OctoPrint.
+- While the printer was switched off, its port was shown as Auto.
+
 ## 1.1.0 - 2026-12-26
 
 ### Added

@@ -11,6 +11,7 @@
   // The plugs set up in the plugin, each with its state: "on", "off", "unknown", "checking",
   // "turning on" or "turning off".
   let plugs = [];
+  let disconnect = null;
 
   const stateTexts = {
     on: "On",
@@ -30,8 +31,13 @@
       .map((key) => latest[key]);
   }
 
-  // Tells why the power must stay on, or returns an empty text.
-  function getLockReason() {
+  function isConnected() {
+    return !state.flags.closedOrError;
+  }
+
+  // Tells why the printer must stay connected and powered, or returns an empty text. Without
+  // a connection the temperature is unknown, so disconnecting has the same conditions.
+  function getSafetyReason() {
     if (ui.isBusy() || state.flags.paused) return "Power stays on during a print.";
     const hotends = getHotends();
     if (hotends.some(({ target }) => target > 0)) {
@@ -44,18 +50,27 @@
     return "";
   }
 
+  // Tells why the power must stay on, or returns an empty text.
+  function getLockReason() {
+    const reason = getSafetyReason();
+    if (reason || !isConnected()) return reason;
+    return "Disconnect the printer before turning it off.";
+  }
+
   function update() {
     if (!byId("power-card")) return;
     ui.setHidden(byId("power-card"), !plugs.length);
     const reason = getLockReason();
     plugs.forEach((plug, index) => {
       const row = byId("power-list").children[index];
-      const button = row.querySelector("button");
+      const [disconnectButton, button] = row.querySelectorAll("button");
       const isOn = plug.state === "on";
       ui.setText(row.querySelector(".muted"), stateTexts[plug.state]);
       let label = isOn ? "Turn off" : "Turn on";
       if (plug.state === "unknown") label = "Check again";
       ui.setText(button, label);
+      ui.setHidden(disconnectButton, !isOn || !isConnected());
+      disconnectButton.disabled = Boolean(getSafetyReason());
       button.disabled =
         !["on", "off", "unknown"].includes(plug.state) || (isOn && Boolean(reason));
     });
@@ -74,6 +89,17 @@
           "data-variant": "outline",
         });
         button.addEventListener("click", () => handleClick(plug));
+        const disconnectButton = createElement(
+          "button",
+          {
+            type: "button",
+            class: "btn",
+            "data-variant": "outline",
+            "data-permission": "CONNECTION",
+          },
+          "Disconnect",
+        );
+        disconnectButton.addEventListener("click", () => disconnect());
         return createElement(
           "div",
           { class: "power-row" },
@@ -83,10 +109,11 @@
             createElement("strong", {}, plug.label),
             createElement("span", { class: "muted" }),
           ),
-          button,
+          createElement("span", {}, disconnectButton, button),
         );
       }),
     );
+    ui.applyPermissions();
     update();
   }
 
@@ -175,13 +202,11 @@
     if (getLockReason()) return;
     const isConfirmed = await ui.confirmAction({
       title: `Turn off ${plug.label}?`,
-      text: getHotends().length
-        ? "This cuts the printer's power."
-        : "This cuts the printer's power. OctoPrint cannot see the temperature now, so make sure that the hotend has cooled down.",
+      text: "This cuts the printer's power. OctoPrint cannot see the temperature now, so make sure that the hotend has cooled down.",
       action: "Turn off",
       destructive: true,
     });
-    // A print may have started while the question was open.
+    // The printer may have been connected again while the question was open.
     if (!isConfirmed || plug.state !== "on") return;
     const reason = getLockReason();
     if (reason) {
@@ -199,5 +224,10 @@
     setState(plug, readState(data));
   }
 
-  ui.power = { load, update, handleMessage };
+  // Receives the function that disconnects the printer.
+  function setDisconnect(callback) {
+    disconnect = callback;
+  }
+
+  ui.power = { load, update, handleMessage, setDisconnect };
 })();

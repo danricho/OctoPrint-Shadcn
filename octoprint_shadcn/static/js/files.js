@@ -17,7 +17,7 @@
   let isUploading = false;
   let reloadTimer = null;
 
-  const isVisible = () => ui.state.views.includes("files");
+  const isVisible = () => ui.isInSight("files");
   const getStorage = () => storages[storageKey];
 
   // Walks to the open folder. Returns null when it no longer exists.

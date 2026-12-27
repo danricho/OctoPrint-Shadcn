@@ -1,10 +1,10 @@
-/* The settings dialog, and in it the Z offset of a bed probe under Marlin firmware. */
+/* The Z offset of a bed probe under Marlin firmware. */
 (function () {
   "use strict";
 
   const ui = window.shadcnUi;
   const { state, byId } = ui;
-  const drawer = byId("settings-drawer");
+  const card = byId("z-offset-card");
   // Milliseconds to wait for an answer. The printer may have to finish a movement first.
   const answerTimeout = 15000;
 
@@ -37,11 +37,13 @@
     ui.setText(byId("z-offset-value"), edited === null ? "–" : `${format(edited)} mm`);
     ui.setText(byId("z-offset-message"), text);
     ui.setHidden(byId("z-offset-message"), !text);
-    drawer.querySelectorAll("[data-z-step]").forEach((button) => {
+    card.querySelectorAll("[data-z-step]").forEach((button) => {
       button.disabled = isLocked || edited === null;
     });
     byId("z-offset-read").disabled = isLocked;
     byId("z-offset-save").disabled = isLocked || !isChanged;
+    // Without an offset or a reason for that, the printer has only just become ready.
+    if (saved === null && !text && !phase && ui.isInSight("z-offset")) read();
   }
 
   function setPhase(nextPhase, text) {
@@ -172,19 +174,24 @@
     update();
   }
 
-  function open() {
-    drawer.showModal();
-    if (ui.hasPermissions(byId("z-offset-card").dataset.permission)) read();
+  // Reads the offset again when the card comes into sight, unless it is being edited.
+  function show() {
+    if (edited === saved) read();
   }
 
-  drawer
+  // Closing the settings discards a change that was not saved.
+  byId("settings-drawer").addEventListener("close", (event) => {
+    if (phase || !event.target.contains(card)) return;
+    edited = saved;
+    update();
+  });
+  card
     .querySelectorAll("[data-z-step]")
     .forEach((button) =>
       button.addEventListener("click", () => changeBy(Number(button.dataset.zStep))),
     );
   byId("z-offset-read").addEventListener("click", read);
   byId("z-offset-save").addEventListener("click", save);
-  byId("settings-close").addEventListener("click", () => drawer.close());
 
-  ui.settings = { open, update, handleLogs };
+  ui.settings = { show, update, handleLogs };
 })();

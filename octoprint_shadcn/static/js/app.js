@@ -10,17 +10,17 @@
   // Marlin adds these to its heating reports and OctoPrint takes them for sensors:
   // W is the remaining hold time in seconds, E the number of the heating extruder.
   const nonHeaterKeys = ["W", "E"];
-  const viewPermissions = {
-    files: "FILES_LIST",
-    control: "CONTROL",
-    gcode: "GCODE_VIEWER FILES_DOWNLOAD",
-  };
+  // Width in pixels that a screen needs beside others, and that the arrows need.
+  const minColumnWidth = 320;
+  const arrowSpace = 112;
 
   let isSocketConnected = false;
   let serverSignature = null;
   let connectionOptions = null;
-  // The connection chosen in the settings, or null while nothing was changed there.
-  let connectionChoice = null;
+  // The connection chosen in its card, or null while nothing was changed there. This
+  // device keeps it until connecting saves it in OctoPrint.
+  let connectionChoice = JSON.parse(ui.readPreference("shadcnUiConnection", "null"));
+  let isConnectRequested = false;
   let editedHeater = null;
   let lastRequirements = "";
   let columns = 1;
@@ -39,25 +39,39 @@
 
   // ~~ Navigation
 
+  // Lists the screens that have something to show to this user.
+  function getScreenNames() {
+    const isPermitted = (element) => !element.classList.contains("is-forbidden");
+    return [...document.querySelectorAll("[data-view]")]
+      .filter((view) => {
+        const fixedParts = [...view.children].filter((part) => !part.dataset.block);
+        const hasContent =
+          fixedParts.some(isPermitted) || ui.layout.hasCards(view.dataset.view);
+        return isPermitted(view) && hasContent;
+      })
+      .map((view) => view.dataset.view);
+  }
+
   // Screens side by side, or 1 for the phone layout. Phones held sideways are wide but
   // too low for it.
   function countColumns() {
-    if (!matchMedia("(min-width: 900px) and (min-height: 600px)").matches) return 1;
-    return matchMedia("(min-width: 1280px)").matches ? 3 : 2;
-  }
-
-  function isAllowed(name) {
-    const permission = viewPermissions[name];
-    return !permission || ui.hasPermissions(permission);
+    if (!matchMedia("(min-height: 600px)").matches) return 1;
+    const choice = ui.readPreference("shadcnUiColumns", "auto");
+    let count = 1;
+    if (choice !== "auto") {
+      const fitting = Math.floor((window.innerWidth - arrowSpace) / minColumnWidth);
+      count = Math.min(Number(choice) || 1, fitting);
+    } else if (matchMedia("(min-width: 900px)").matches) {
+      count = matchMedia("(min-width: 1280px)").matches ? 3 : 2;
+    }
+    return Math.max(1, Math.min(count, getScreenNames().length));
   }
 
   // Shows the screen named in the address. Side by side, it becomes the leftmost one, as
   // far as enough screens follow it.
   function showView(requested = window.location.hash.slice(1)) {
-    const names = [...document.querySelectorAll("[data-view]")]
-      .map((view) => view.dataset.view)
-      .filter(isAllowed);
-    const name = names.includes(requested) ? requested : "status";
+    const names = getScreenNames();
+    const name = names.includes(requested) ? requested : names[0];
     const wasWide = columns > 1;
     columns = countColumns();
     const isWide = columns > 1;
@@ -80,30 +94,93 @@
   // Marks the screens from the given position on as in sight, and wakes them up.
   function showScreens(index, isForced) {
     const views = screens.slice(index, index + columns);
-    const isNew = (name) =>
-      views.includes(name) && (isForced || !state.views.includes(name));
-    const showsFiles = isNew("files");
-    const showsMore = isNew("more");
-    state.views = views;
-
+    const names = getScreenNames();
     byId("bottom-nav")
       .querySelectorAll("a")
       .forEach((link) => {
         const name = link.hash.slice(1);
+        ui.setHidden(link, !names.includes(name));
         if (views.includes(name)) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
       });
     byId("slide-left").hidden = columns === 1 || index <= 0;
     byId("slide-right").hidden = columns === 1 || index + columns >= screens.length;
 
+    changeSight(() => {
+      state.views = views;
+    }, isForced);
+  }
+
+  // Runs a function that brings other places into sight, moves the cards there and wakes up
+  // those that were out of sight before, or all of them.
+  function changeSight(change, isForced) {
+    const loaders = {
+      files: ui.files.show,
+      history: ui.history.show,
+      power: ui.power.load,
+      connection: loadConnection,
+      "z-offset": ui.settings.show,
+      system: loadSystemCommands,
+    };
+    const shown = isForced ? [] : Object.keys(loaders).filter(ui.isInSight);
+    change();
+    ui.layout.arrange();
     ui.webcam.showInCurrentView();
     ui.gcode.showInCurrentView();
-    if (showsFiles) {
-      ui.files.show();
-      ui.history.show();
-    }
-    if (showsMore) loadMore();
+    const names = Object.keys(loaders).filter(
+      (name) => ui.isInSight(name) && !shown.includes(name),
+    );
+    new Set(names.map((name) => loaders[name])).forEach((load) => load());
     render();
+  }
+
+  // Opens the settings. Cards that are also on a screen move over until they are closed,
+  // so the screens are put back to the same position then.
+  function openSettings() {
+    const drawer = byId("settings-drawer");
+    const areas = [byId("app"), ...document.querySelectorAll("[data-view]")];
+    const positions = areas.map((area) => area.scrollTop);
+    changeSight(() => drawer.showModal());
+    drawer.addEventListener(
+      "close",
+      () => {
+        changeSight(() => {});
+        areas.forEach((area, index) => {
+          area.scrollTop = positions[index];
+        });
+      },
+      { once: true },
+    );
+  }
+
+  // Follows a link to a card, wherever the layout has put it.
+  function goToBlock(event) {
+    event.preventDefault();
+    const name = event.currentTarget.dataset.goto;
+    const drawer = byId("settings-drawer");
+    const screenName = ui.layout.findScreen(name);
+    if (!screenName) {
+      if (!drawer.open) openSettings();
+      ui.getBlock(name).scrollIntoView({ block: "start" });
+    } else if (drawer.open) {
+      drawer.addEventListener("close", () => goToScreen(screenName, name), {
+        once: true,
+      });
+      drawer.close();
+    } else {
+      goToScreen(screenName, name);
+    }
+  }
+
+  // Shows a screen, scrolled to one of its cards.
+  function goToScreen(screenName, name) {
+    window.history.pushState(null, "", `#${screenName}`);
+    showView(screenName);
+    const block = ui.getBlock(name);
+    const area = columns > 1 ? block.closest("[data-view]") : byId("app");
+    const distance = block.getBoundingClientRect().top - area.getBoundingClientRect().top;
+    // The screens have a margin of 16 pixels.
+    area.scrollTop += distance - 16;
   }
 
   // ~~ Screens side by side
@@ -403,7 +480,7 @@
 
     byId("chart-card").hidden =
       !heaters.length || state.settings?.feature?.temperatureGraph === false;
-    if (!byId("chart-card").hidden) {
+    if (!byId("chart-card").hidden && ui.isInSight("chart")) {
       ui.chart.update(state.temperatures, heaters, getHistoryMinutes());
     }
     ui.setHidden(byId("preset-card"), !heaters.length);
@@ -586,22 +663,25 @@
           { text: "Auto", value: undefined },
           ...choices.map((choice) => ({ text: String(choice), value: choice })),
         ];
+        // The port of a printer that is switched off is not listed, but still the choice.
+        const wanted = preferred[key];
+        const isMissing =
+          Boolean(wanted) && wanted !== "AUTO" && !choices.includes(wanted);
+        if (isMissing) options.push({ text: `${wanted} (not found)`, value: wanted });
         const label = key.charAt(0).toUpperCase() + key.slice(1);
         const field = createSelectField(`connection-parameter-${key}`, label, options);
         const select = field.querySelector("select");
         select.dataset.parameter = key;
         const index = options.findIndex(
-          ({ value }) => value !== undefined && value === preferred[key],
+          ({ value }) => value !== undefined && value === wanted,
         );
         select.value = Math.max(0, index);
+        if (isMissing) select.dataset.missing = index;
         select.connectionValues = options.map(({ value }) => value);
         return field;
       });
     byId("connection-parameters").replaceChildren(...fields);
-    // Without anything to choose there is nothing to show.
-    byId("connection-card").hidden = ![...byId("connection-settings").children].some(
-      (element) => !element.hidden && element.querySelector("select"),
-    );
+    renderConnection();
   }
 
   function renderConnection() {
@@ -609,15 +689,21 @@
     ui.setText(byId("connection-state"), state.stateText);
     ui.setHidden(byId("connection-connect"), !isClosed);
     ui.setHidden(byId("connection-disconnect"), isClosed);
+    // The choices matter for the next connection, as far as there are any.
+    const hasChoices = [...byId("connection-settings").children].some(
+      (element) => !element.hidden && element.querySelector("select"),
+    );
+    ui.setHidden(byId("connection-settings"), !isClosed || !hasChoices);
   }
 
+  // Fills the lists of the connection card. Resolves to whether that worked.
   async function loadConnection() {
-    if (!ui.hasPermission("CONNECTION")) return;
+    if (!ui.hasPermission("CONNECTION")) return false;
     try {
       connectionOptions = (await OctoPrint.connection.getSettings()).options;
     } catch (error) {
       ui.run(Promise.reject(error), "Could not load the connection settings");
-      return;
+      return false;
     }
     const { connectors, profiles, preferredConnector, preferredProfile } =
       connectionOptions;
@@ -641,9 +727,10 @@
     if (profiles.some((item) => item.id === profile)) profilePicker.value = profile;
     profilePicker.parentElement.hidden = profiles.length < 2;
     renderConnectionParameters();
+    return true;
   }
 
-  // Collects the connection as it is set in the settings.
+  // Collects the connection as it is set in the card.
   function readConnection() {
     const connector = byId("connection-connector").value;
     const parameters = { ...getPreferredParameters(connector) };
@@ -657,15 +744,47 @@
     return { connector, parameters, printerProfile: byId("connection-profile").value };
   }
 
-  // Keeps the choice when the options are loaded again, until the page is reloaded.
-  function changeConnection(event) {
-    if (event.target === byId("connection-connector")) renderConnectionParameters();
-    connectionChoice = readConnection();
+  function setConnectionChoice(choice) {
+    connectionChoice = choice;
+    ui.writePreference("shadcnUiConnection", JSON.stringify(choice));
   }
 
-  function connectPrinter() {
-    if (!connectionOptions) return;
-    ui.run(OctoPrint.connection.connect(readConnection()), "Could not connect");
+  function changeConnection(event) {
+    if (event.target === byId("connection-connector")) renderConnectionParameters();
+    setConnectionChoice(readConnection());
+  }
+
+  // Connects as set in the connection card. OctoPrint remembers a changed one.
+  async function connectPrinter() {
+    if (isConnectRequested) return;
+    isConnectRequested = true;
+    // A printer that was just switched on may have brought a new port.
+    if (await loadConnection()) await requestConnection();
+    isConnectRequested = false;
+  }
+
+  async function requestConnection() {
+    const missing = [
+      ...byId("connection-parameters").querySelectorAll("[data-missing]"),
+    ].find((select) => select.value === select.dataset.missing);
+    if (missing) {
+      const value = missing.connectionValues[missing.value];
+      ui.toast(
+        "error",
+        "Could not connect",
+        `${value} was not found. Check that the printer is on, or change the choice under Printer connection.`,
+      );
+      return;
+    }
+    const connection = readConnection();
+    if (connectionChoice) connection.save = true;
+    const isSent = await ui.run(
+      OctoPrint.connection.connect(connection),
+      "Could not connect",
+    );
+    if (!isSent || !connectionChoice) return;
+    setConnectionChoice(null);
+    loadConnection();
   }
 
   async function disconnectPrinter() {
@@ -735,12 +854,6 @@
         return button;
       }),
     );
-  }
-
-  function loadMore() {
-    loadConnection();
-    loadSystemCommands();
-    ui.power.load();
   }
 
   function renderSession() {
@@ -826,7 +939,7 @@
 
   // ~~ Live data
 
-  // Draws the shared chrome and only the screens in sight.
+  // Draws the shared chrome and only the cards in sight.
   function render() {
     isRenderPending = false;
     renderHeader();
@@ -837,13 +950,10 @@
       ui.files.updateFileActions();
     }
     if (hasActiveJob()) loadTotalHeight();
-    const renderers = {
-      status: renderStatus,
-      control: renderControl,
-      temps: renderTemperatures,
-      more: renderConnection,
-    };
-    state.views.forEach((name) => renderers[name]?.());
+    if (["job", "temperatures"].some(ui.isInSight)) renderStatus();
+    if (["move", "extruder"].some(ui.isInSight)) renderControl();
+    if (["heaters", "chart", "presets"].some(ui.isInSight)) renderTemperatures();
+    if (ui.isInSight("connection")) renderConnection();
     if (byId("terminal-drawer").open) renderTerminal();
     renderVideoSummary();
     ui.gcode.update();
@@ -944,7 +1054,10 @@
       OctoPrint.socket.sendAuth(state.user.name, state.user.session);
     }
     ui.applyPermissions();
+    ui.layout.load();
     renderSession();
+    // Restarting after an installation needs them, wherever the system card is.
+    loadSystemCommands();
     await Promise.all([loadSettings(), loadProfile()]);
   }
 
@@ -998,6 +1111,7 @@
       ui.run(OctoPrint.job.resume(), "Could not resume the print"),
     );
     byId("job-cancel").addEventListener("click", cancelPrint);
+    byId("job-connect").addEventListener("click", connectPrinter);
 
     document
       .querySelectorAll("[data-jog]")
@@ -1039,13 +1153,13 @@
     byId("heater-off").addEventListener("click", () => submitTarget(0));
 
     byId("connection-settings").addEventListener("change", changeConnection);
-    // A printer that was just switched on may bring a new port.
-    byId("settings-open").addEventListener("click", () => {
-      loadConnection();
-      ui.settings.open();
-    });
+    byId("settings-open").addEventListener("click", openSettings);
+    byId("settings-close").addEventListener("click", () =>
+      byId("settings-drawer").close(),
+    );
     byId("connection-connect").addEventListener("click", connectPrinter);
     byId("connection-disconnect").addEventListener("click", disconnectPrinter);
+    ui.power.setDisconnect(disconnectPrinter);
     byId("system-open").addEventListener("click", () =>
       byId("system-drawer").showModal(),
     );
@@ -1058,6 +1172,22 @@
     );
     byId("terminal-form").addEventListener("submit", sendCommand);
     byId("terminal-filter").addEventListener("change", renderTerminal);
+
+    document
+      .querySelectorAll("[data-goto]")
+      .forEach((link) => link.addEventListener("click", goToBlock));
+    byId("layout-open").addEventListener("click", () => ui.layout.open(() => showView()));
+
+    // Phones never have room for several screens.
+    byId("columns-field").hidden = Math.min(screen.width, screen.height) < 600;
+    const columnChoice = ui.readPreference("shadcnUiColumns", "auto");
+    document.querySelectorAll("[name=columns]").forEach((input) => {
+      input.checked = input.value === columnChoice;
+      input.addEventListener("change", () => {
+        ui.writePreference("shadcnUiColumns", input.value);
+        showView();
+      });
+    });
 
     const theme = ui.readPreference("shadcnUiTheme", "auto");
     document.querySelectorAll("[name=theme]").forEach((input) => {

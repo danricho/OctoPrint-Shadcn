@@ -77,10 +77,25 @@
     });
   }
 
-  // Finds an element in the leftmost screen in sight that has one.
+  // Returns a card that can be moved between screens, or null when the page lacks it.
+  function getBlock(name) {
+    return document.querySelector(`[data-block="${name}"]`);
+  }
+
+  // Tells whether a card is in sight, on a screen or in the open settings, and permitted.
+  function isInSight(name) {
+    const block = getBlock(name);
+    if (!block || block.classList.contains("is-forbidden")) return false;
+    const view = block.closest("[data-view]");
+    return view ? state.views.includes(view.dataset.view) : byId("settings-drawer").open;
+  }
+
+  // Finds an element in the leftmost screen in sight that has one the user may see.
   function findSlot(selector) {
     for (const name of state.views) {
-      const slot = document.querySelector(`[data-view="${name}"] ${selector}`);
+      const slot = document.querySelector(
+        `[data-view="${name}"] ${selector}:not(.is-forbidden)`,
+      );
       if (slot) return slot;
     }
     return null;
@@ -292,6 +307,8 @@
     setText,
     setHidden,
     updateChildren,
+    getBlock,
+    isInSight,
     findSlot,
     readPreference,
     writePreference,

@@ -66,7 +66,7 @@
 
   function handleMessage({ plugin, data }) {
     if (plugin !== pluginName || data?.type !== "prints_changed") return;
-    if (ui.state.views.includes("files")) load();
+    if (ui.isInSight("history")) load();
   }
 
   byId("history-more").addEventListener("click", () => {

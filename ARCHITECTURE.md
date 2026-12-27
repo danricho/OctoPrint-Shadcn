@@ -44,9 +44,10 @@ flowchart LR
         app --> history[history.js]
         app --> settings[settings.js]
         app --> power[power.js]
+        app --> layout[layout.js]
         app --> updates[updates.js]
         gcode --> engine[Bundled GCode Viewer engine and worker]
-        app & files & history & plugins & settings & power & updates --> client[OctoPrint JS client]
+        app & layout & files & history & plugins & settings & power & updates --> client[OctoPrint JS client]
     end
     client -- REST commands --> api[OctoPrint API]
     socket[Push socket] -- state, temperatures, logs, events, install results --> app
@@ -57,9 +58,10 @@ flowchart LR
 1. The socket's `connected` message delivers the permission list.
 2. A passive login identifies the user, authorises the socket, and hides controls the user
    may not use. The server still enforces every permission.
-3. `history` and `current` messages update `shadcnUi.state`. Only the screens in sight are
-   drawn.
-4. During a job, the total height is read once per file from OctoPrint's file analysis.
+3. The login answer also holds the user's layout. `layout.js` moves the cards before the first
+   screen is shown.
+4. `history` and `current` messages update `shadcnUi.state`. Only the cards in sight are drawn.
+5. During a job, the total height is read once per file from OctoPrint's file analysis.
 
 ## Files
 
@@ -73,10 +75,11 @@ flowchart LR
 | `templates/*_settings.jinja2` | Settings page in the standard interface                       |
 | `static/js/util.js`           | Shared state, dialogs, permissions, formatting                |
 | `static/js/app.js`            | Navigation, socket, status, control, temperatures, more       |
+| `static/js/layout.js`         | Places of the cards, and the dialog to change them            |
 | `static/js/files.js`          | File browser                                                  |
 | `static/js/history.js`        | Print history below the files                                 |
 | `static/js/plugins.js`        | Plugin installation from a file through Plugin Manager        |
-| `static/js/settings.js`       | Settings dialog and Z offset                                  |
+| `static/js/settings.js`       | Z offset                                                      |
 | `static/js/power.js`          | Printer power through the TPLinkSmartplug plugin              |
 | `static/js/updates.js`        | Update notice and installation through Software Update        |
 | `static/js/changelog.js`      | Shows the changelog in a drawer                               |
@@ -92,15 +95,25 @@ Paths are relative to `octoprint_shadcn/`.
 
 - **Bundled assets.** Basecoat and Cairo ship as prebuilt files instead of being loaded
   from a CDN, because phones on a printer-only network have no internet access.
-- **One video element.** It moves between the Status and Control screens, so switching
+- **One video element.** It moves between the "Video" and "Pinned video" cards, so switching
   keeps the stream open instead of starting a second one. Other screens close it after the
   configured timeout. WebKit does not release MJPEG connections, so there it stays open.
 - **Screens side by side.** Windows from 900 by 600 pixels show two screens, from 1280 pixels
-  width three. `shadcnUi.state.views` names the screens in sight; the others stay idle. The
-  video goes to the leftmost of them that has a place for it. Three is the limit so that the
-  Status and G-code screens, which share one viewer, are not in sight together.
+  width three. A choice in the settings replaces these widths, as long as every screen keeps 320
+  pixels. `shadcnUi.state.views` names the screens in sight; the others stay idle. The
+  video goes to the leftmost of them that has a place for it.
+- **Movable cards.** A direct child of a screen or of the settings dialog with `data-block` can be
+  moved to any of them. The page as delivered is the standard layout. A saved layout only lists card
+  names per place in OctoPrint's user settings, under `shadcnUiLayout`. Unknown names are ignored, and
+  new cards appear next to their standard neighbour, so old layouts survive updates. Permissions are
+  attached to cards, and a screen without a permitted card is hidden. The G-code screen, the update
+  notice and the version line stay in place.
+- **Cards in several places.** Each card exists once, with unique element IDs, one state and one set
+  of requests. `layout.arrange()` moves it to the open settings or the leftmost screen in sight that
+  lists it. Video, G-code preview and the settings button (`data-screens-only`) cannot go into the
+  settings.
 - **One G-code viewer.** The engine supports a single canvas, so the viewer card moves between
-  the G-code screen and the expander on the Status screen. Collapsed, it neither loads nor
+  the G-code screen and the preview expander. The G-code screen wins when both are in sight. Collapsed, it neither loads nor
   draws, and collapsing it abandons a file that is still being read.
 - **Reused G-code engine.** Parsing and drawing come from OctoPrint's own GCode Viewer
   plugin, so both interfaces show the same picture. Its scripts load when the viewer is

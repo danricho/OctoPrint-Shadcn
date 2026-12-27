@@ -16,11 +16,14 @@ interface stays installed and is one tap away.
 - **G-code:** the current layer drawn live as it prints, with layer and progress sliders, pinch
   zoom, and the view options of the standard viewer.
 - **Files:** browse, search, upload, print, load, download, delete. Print history below the files.
-- **More:** updates and changelog of this plugin, printer power, connecting the printer, terminal, settings,
-  system commands, login, interface switch.
-- **Settings:** Z offset of the bed probe, connection type, printer profile, theme, plugin
-  installation from a zip.
-- **Large windows:** two or three screens side by side. Arrows at the sides, the bottom bar or a
+- **More:** updates and changelog of this plugin, printer power, printer connection with port and
+  baud rate, terminal, settings, system commands, login, interface switch.
+- **Settings:** Z offset of the bed probe, theme, layout, plugin installation from a zip.
+- **Your layout:** arrange the cards on the screens and in the settings under **More > Settings >
+  Change layout**. A card can be in several places; when two of them are in sight, it shows in the
+  leftmost. The layout is saved with your OctoPrint account, so other devices get it after a reload.
+- **Large windows:** two or three screens side by side, depending on the window size or your choice
+  in the settings. Arrows at the sides, the bottom bar or a
   trackpad move by one screen.
 - **Full-screen video:** shows the print summary on top of the picture during a job.
 
@@ -113,11 +116,11 @@ plugin is disabled or the user lacks the GCODE viewer or file download permissio
 appears when the [TPLinkSmartplug](https://github.com/jneilliii/OctoPrint-TPLinkSmartplug) plugin is
 installed and set up, for users with that plugin's permission to control plugs.
 
-- Turning off asks first. It is locked during a print, while the hotend heats, and until the hotend
-  has cooled below 50 °C, because its fan needs power. This applies to every plug in the list.
+- The printer has to be disconnected before it can be turned off. **Disconnect** is next to **Turn
+  off** and locked during a print, while the hotend heats, and until the hotend has cooled below
+  50 °C, because its fan needs power. This applies to every plug in the list.
 - Without a connection to the printer, the temperature is unknown. Check it before turning off.
-- Connecting after turning on and disconnecting before turning off follow the plug's **Auto
-  Connect** and **Auto Disconnect** settings in TPLinkSmartplug.
+- Connecting after turning on follows the plug's **Auto Connect** setting in TPLinkSmartplug.
 - The computer that runs OctoPrint needs its own power supply, not one behind the plug.
 - Some newer Tapo firmware uses a login method (TPAP) that TPLinkSmartplug does not support yet.
 

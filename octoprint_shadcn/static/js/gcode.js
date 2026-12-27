@@ -320,7 +320,7 @@
     followedCommand = null;
   }
 
-  // Moves the viewer into a screen in sight, preferring its own over the Status screen.
+  // Moves the viewer into a screen in sight, preferring its own over the preview.
   // Without a slot in sight it stays where it is.
   function showInCurrentView() {
     if (!viewer) return;
@@ -336,7 +336,7 @@
   function isShown() {
     if (document.body.classList.contains("is-webcam-fullscreen")) return false;
     if (state.views.includes("gcode")) return true;
-    return state.views.includes("status") && expander.open;
+    return ui.isInSight("gcode-preview") && expander.open;
   }
 
   // Abandons a file that is still being read. It loads again when next shown.

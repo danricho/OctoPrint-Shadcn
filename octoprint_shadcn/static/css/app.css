@@ -81,6 +81,10 @@ a {
   font-size: 1rem;
 }
 
+.field > select {
+  width: 100%;
+}
+
 .icon {
   width: 1.25rem;
   height: 1.25rem;
@@ -166,7 +170,8 @@ main {
   overscroll-behavior-y: contain;
 }
 
-.view {
+.view,
+.block {
   display: flex;
   flex-direction: column;
   gap: 1rem;
@@ -262,13 +267,21 @@ main {
 
 .power-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
 }
 
+/* On narrow phones the buttons go below the name. */
 .power-row > div {
   flex: 1;
-  min-width: 0;
+  min-width: 6rem;
+}
+
+.power-row > span {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
 }
 
 .power-row strong {
@@ -332,6 +345,40 @@ main {
   outline: 2px solid var(--ring);
 }
 
+/* Layout dialog */
+
+.layout-list > section + section {
+  margin-top: 1rem;
+}
+
+.layout-list h3 {
+  font-weight: 700;
+}
+
+.layout-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-block: 0.375rem;
+}
+
+.layout-row > div {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.9375rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.layout-row .muted {
+  display: block;
+  font-size: 0.8125rem;
+}
+
+.layout-row > .select {
+  width: 5.5rem;
+}
+
 .switch-row {
   display: flex;
   align-items: center;
@@ -351,6 +398,11 @@ main {
   top: -1rem;
   z-index: 20;
   margin: -1rem -1rem 0;
+}
+
+/* Only the first card of a screen has the screen's margin above it. */
+[data-block] ~ .webcam-slot.is-sticky {
+  margin-top: 0;
 }
 
 .webcam {
