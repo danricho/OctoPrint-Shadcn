@@ -5,6 +5,8 @@
   const ui = window.shadcnUi;
   const { state, byId, createElement } = ui;
   const maxLogLines = 300;
+  // Milliseconds of terminal lines that can be copied.
+  const copyWindow = 15000;
   // Milliseconds without a scroll event after which scrolling counts as finished.
   const scrollPause = 200;
   // Marlin adds these to its heating reports and OctoPrint takes them for sensors:
@@ -51,6 +53,8 @@
       })
       .map((view) => view.dataset.view);
   }
+
+  const isSmallScreen = () => Math.min(screen.width, screen.height) < 600;
 
   // Screens side by side, or 1 for the phone layout. Phones held sideways are wide but
   // too low for it.
@@ -120,6 +124,7 @@
       power: ui.power.load,
       connection: loadConnection,
       "z-offset": ui.settings.show,
+      feed: ui.feed.show,
       system: loadSystemCommands,
     };
     const shown = isForced ? [] : Object.keys(loaders).filter(ui.isInSight);
@@ -234,7 +239,15 @@
     settle();
   }
 
+  // Marks phones for the style sheet, which shows them the page upright only. The screen
+  // decides, because an on-screen keyboard also makes the window low and wide.
+  function markPhone() {
+    const isPhone = isSmallScreen() && matchMedia("(pointer: coarse)").matches;
+    document.body.classList.toggle("is-phone", isPhone);
+  }
+
   function handleResize() {
+    markPhone();
     if (countColumns() !== columns) showView();
     else if (columns > 1) slideTo(slideIndex, false);
   }
@@ -243,7 +256,13 @@
 
   function renderHeader() {
     const badge = byId("state-badge");
-    ui.setText(badge, isSocketConnected ? state.stateText || "Unknown" : "Offline");
+    ui.setText(
+      byId("state-text"),
+      isSocketConnected ? state.stateText || "Unknown" : "Offline",
+    );
+    const hasProgress = isSocketConnected && hasActiveJob();
+    ui.setHidden(byId("state-percent"), !hasProgress);
+    if (hasProgress) ui.setText(byId("state-percent"), getJobSummary().percentText);
     let variant = "secondary";
     if (state.flags.error || !isSocketConnected) variant = "destructive";
     else if (ui.isBusy()) variant = "primary";
@@ -283,6 +302,13 @@
     const current = Number.isFinite(state.currentZ) ? trim(state.currentZ) : "–";
     if (totalHeight !== null) return `${current} / ${trim(totalHeight)} mm`;
     return current === "–" ? current : `${current} mm`;
+  }
+
+  // Formats how much of the file OctoPrint has sent to the printer, followed by its size.
+  function formatFileProgress() {
+    const size = state.job?.file?.size;
+    if (!size) return "–";
+    return `${ui.formatSize(state.progress?.filepos ?? 0)} / ${ui.formatSize(size)}`;
   }
 
   // Collects the texts shared by the status card and the full-screen video.
@@ -354,6 +380,7 @@
       ui.setText(byId("job-elapsed"), summary.elapsed);
       ui.setText(byId("job-remaining"), summary.remaining);
       ui.setText(byId("job-height"), summary.height);
+      ui.setText(byId("job-file-progress"), formatFileProgress());
       ui.setText(byId("job-eta"), summary.finish);
     }
 
@@ -446,6 +473,7 @@
     const canControl = ui.hasPermission("CONTROL");
     const list = byId("heater-list");
     ui.setHidden(byId("heater-empty"), heaters.length > 0);
+    ui.setHidden(byId("heater-hint"), !heaters.some(({ isSettable }) => isSettable));
 
     // Rows are reused: replacing them twice a second would swallow taps.
     const signature = heaters.map(({ key, label }) => `${key}:${label}`).join();
@@ -511,14 +539,31 @@
     return OctoPrint.printer.setToolTargetTemperatures({ [key]: target });
   }
 
+  // Asks before heaters change in a way that can ruin a running or paused print. Takes the
+  // heaters with their new targets, and resolves to whether to go on.
+  async function confirmTargets(title, action, changes) {
+    const changed = changes.filter(({ heater, target }) => target !== heater.target);
+    if (!hasActiveJob() || !changed.length) return true;
+    const list = changed
+      .map(({ heater, target }) => `${heater.label} ${heater.target || 0}° to ${target}°`)
+      .join(", ");
+    return ui.confirmAction({
+      title,
+      text: `${list}. This can ruin the print.`,
+      action,
+      destructive: true,
+    });
+  }
+
   async function applyPreset(preset) {
-    const requests = getHeaters()
+    const changes = getHeaters()
       .filter((heater) => heater.isSettable)
-      .map(({ key }) => ({ key, target: getPresetTarget(preset, key) }))
-      .filter(({ target }) => target !== null)
-      .map(({ key, target }) => setTarget(key, target));
+      .map((heater) => ({ heater, target: getPresetTarget(preset, heater.key) }))
+      .filter(({ target }) => target !== null);
+    const title = `Apply "${preset.name}" during the print?`;
+    if (!(await confirmTargets(title, "Apply", changes))) return;
     await ui.run(
-      Promise.all(requests),
+      Promise.all(changes.map(({ heater, target }) => setTarget(heater.key, target))),
       "Could not set every heater",
       `${preset.name} applied`,
     );
@@ -566,9 +611,16 @@
     byId("heater-drawer").showModal();
   }
 
-  function submitTarget(target) {
+  // Small adjustments are normal during a print, so only turning a heater off asks.
+  async function submitTarget(target) {
+    const key = editedHeater;
     byId("heater-drawer").close();
-    ui.run(setTarget(editedHeater, target), "Could not set the temperature");
+    const heater = getHeaters().find((item) => item.key === key);
+    if (target === 0 && heater) {
+      const title = `Turn off ${heater.label.toLowerCase()} during the print?`;
+      if (!(await confirmTargets(title, "Turn off", [{ heater, target }]))) return;
+    }
+    ui.run(setTarget(key, target), "Could not set the temperature");
   }
 
   // ~~ Control
@@ -576,7 +628,6 @@
   function renderControl() {
     let text = "";
     if (!state.flags.operational) text = "Connect the printer to use the controls.";
-    else if (ui.isBusy()) text = "Movement is locked while printing.";
     ui.setText(byId("control-notice"), text);
     ui.setHidden(byId("control-notice"), !text);
 
@@ -883,34 +934,87 @@
 
   // ~~ Terminal
 
+  // Plain confirmations of the printer, such as "ok" or "ok N12 P15 B3". One with a value,
+  // such as "ok T:210.0", does not count.
+  const confirmation = /^(?:Recv:|<<<)\s*ok(?:\s+[NPB]\d+)*\s*$/i;
+  // Everything that goes to the printer, also the commands of a print.
+  const sentLine = /^(?:Send:|>>>)/;
+  // The lines at the moment of pausing, or null while the terminal is live.
+  let pausedLogs = null;
+  // The lines to copy with the time of their arrival, oldest first. Not limited by
+  // maxLogLines, because a print can exceed that within the time. Pausing holds a copy.
+  let recentLogs = [];
+  let pausedRecentLogs = null;
+
+  function dropOldLogs() {
+    const start = Date.now() - copyWindow;
+    recentLogs = recentLogs.filter(({ time }) => time >= start);
+  }
+
+  // Holds the terminal still, or returns it to the latest line. New lines are still collected.
+  function setTerminalPaused(isPaused) {
+    byId("terminal-pause").checked = isPaused;
+    dropOldLogs();
+    pausedLogs = isPaused ? state.logs : null;
+    pausedRecentLogs = isPaused ? recentLogs : null;
+    renderTerminal();
+    if (!isPaused) byId("terminal-output").scrollTop = 0;
+  }
+
   function getTerminalFilters() {
-    if (!byId("terminal-filter").checked) return [];
-    return (state.settings?.terminalFilters || []).flatMap(({ regex }) => {
+    const filters = [];
+    if (byId("terminal-hide-ok").checked) filters.push(confirmation);
+    if (byId("terminal-hide-sent").checked) filters.push(sentLine);
+    if (!byId("terminal-filter").checked) return filters;
+    const routine = (state.settings?.terminalFilters || []).flatMap(({ regex }) => {
       try {
         return [new RegExp(regex)];
       } catch (error) {
         return [];
       }
     });
+    return [...filters, ...routine];
   }
 
+  // Leaves out the lines that the switches hide.
+  function filterLogs(lines) {
+    const filters = getTerminalFilters();
+    return lines.filter((line) => !filters.some((regex) => regex.test(line)));
+  }
+
+  // Copies the latest lines, oldest first and without the hidden ones. While paused, these
+  // are the lines before the pause.
+  function copyTerminal() {
+    dropOldLogs();
+    const lines = filterLogs((pausedRecentLogs || recentLogs).map(({ line }) => line));
+    if (!lines.length) {
+      ui.toast("info", "Nothing to copy", "No lines in the last 15 seconds.");
+      return;
+    }
+    if (ui.copyText(lines.join("\n"), byId("terminal-drawer"))) {
+      ui.toast("success", "Copied", `Lines: ${lines.length}`);
+    } else {
+      ui.toast("error", "Could not copy", "The browser did not allow it.");
+    }
+  }
+
+  // Shows the newest line first. Keeps the reading position when the user has scrolled down.
   function renderTerminal() {
     const output = byId("terminal-output");
-    const filters = getTerminalFilters();
-    const lines = state.logs.filter((line) => !filters.some((regex) => regex.test(line)));
-    const text = lines.join("\n");
+    const text = filterLogs(pausedLogs || state.logs)
+      .reverse()
+      .join("\n");
     if (output.textContent === text) return;
-    const isAtEnd = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
+    const { scrollTop, scrollHeight } = output;
     output.textContent = text;
-    if (isAtEnd) output.scrollTop = output.scrollHeight;
+    output.scrollTop =
+      scrollTop < 40 ? 0 : scrollTop + output.scrollHeight - scrollHeight;
   }
 
   // Opens the terminal at its latest line.
   function openTerminal() {
     byId("terminal-drawer").showModal();
-    renderTerminal();
-    const output = byId("terminal-output");
-    output.scrollTop = output.scrollHeight;
+    setTerminalPaused(false);
   }
 
   // Uppercases G-code like the standard terminal, honouring its exception list.
@@ -930,6 +1034,8 @@
     const input = byId("terminal-command");
     const command = input.value.trim();
     if (!command || !state.flags.operational) return;
+    // The answer would not show while paused.
+    if (pausedLogs) setTerminalPaused(false);
     const isSent = await ui.run(
       OctoPrint.control.sendGcode(normalizeCommand(command)),
       "Could not send the command",
@@ -959,6 +1065,7 @@
     ui.gcode.update();
     ui.plugins.update();
     ui.settings.update();
+    ui.feed.update();
     ui.power.update();
     ui.updates.update();
   }
@@ -990,10 +1097,20 @@
     if (data.logs?.length) {
       state.logs = [...state.logs, ...data.logs].slice(-maxLogLines);
       ui.settings.handleLogs(data.logs);
+      ui.feed.handleLogs(data.logs);
     }
     if (!document.hidden) renderLiveData();
   }
 
+  function handleCurrent(data) {
+    const time = Date.now();
+    const added = (data.logs || []).map((line) => ({ time, line }));
+    recentLogs = [...recentLogs, ...added];
+    dropOldLogs();
+    handleData(data);
+  }
+
+  // The age of the lines in the history is unknown, so they cannot be copied by time.
   function handleHistory(data) {
     state.temperatures = [];
     state.logs = [];
@@ -1170,8 +1287,23 @@
     byId("terminal-close").addEventListener("click", () =>
       byId("terminal-drawer").close(),
     );
+    byId("terminal-copy").addEventListener("click", copyTerminal);
     byId("terminal-form").addEventListener("submit", sendCommand);
     byId("terminal-filter").addEventListener("change", renderTerminal);
+    const terminalSwitches = {
+      "terminal-hide-sent": "shadcnUiHideSent",
+      "terminal-hide-ok": "shadcnUiHideOk",
+    };
+    Object.entries(terminalSwitches).forEach(([id, preference]) => {
+      byId(id).checked = ui.readPreference(preference, "false") === "true";
+      byId(id).addEventListener("change", (event) => {
+        ui.writePreference(preference, String(event.target.checked));
+        renderTerminal();
+      });
+    });
+    byId("terminal-pause").addEventListener("change", (event) =>
+      setTerminalPaused(event.target.checked),
+    );
 
     document
       .querySelectorAll("[data-goto]")
@@ -1179,7 +1311,7 @@
     byId("layout-open").addEventListener("click", () => ui.layout.open(() => showView()));
 
     // Phones never have room for several screens.
-    byId("columns-field").hidden = Math.min(screen.width, screen.height) < 600;
+    byId("columns-field").hidden = isSmallScreen();
     const columnChoice = ui.readPreference("shadcnUiColumns", "auto");
     document.querySelectorAll("[name=columns]").forEach((input) => {
       input.checked = input.value === columnChoice;
@@ -1207,7 +1339,7 @@
     const socket = OctoPrint.socket;
     socket.onMessage("connected", ({ data }) => handleConnected(data));
     socket.onMessage("history", ({ data }) => handleHistory(data));
-    socket.onMessage("current", ({ data }) => handleData(data));
+    socket.onMessage("current", ({ data }) => handleCurrent(data));
     socket.onMessage("event", ({ data }) => handleEvent(data));
     socket.onMessage("plugin", ({ data }) => {
       ui.plugins.handleMessage(data);
@@ -1240,6 +1372,7 @@
       window.location.pathname + window.location.hash,
     );
   }
+  markPhone();
   bindControls();
   // The address may already have changed again while a slide settled, so the event decides.
   window.addEventListener("hashchange", (event) =>

@@ -19,6 +19,21 @@
       </span>
     </div>
   </div>
+  <div class="control-group">
+    <div class="controls">
+      <label class="checkbox">
+        <input
+          type="checkbox"
+          data-bind="checked: settings.plugins.octoprint_shadcn.take_photos"
+        />
+        Take a picture when a print ends
+      </label>
+      <span class="help-block">
+        For the print history of the mobile interface. Needs a camera that can take
+        snapshots. Turning this off keeps the pictures taken so far.
+      </span>
+    </div>
+  </div>
 </form>
 <p>
   <a class="btn" href="{{ url_for('index') }}?ui=mobile">Open the mobile interface</a>

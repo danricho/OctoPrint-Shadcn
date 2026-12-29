@@ -148,6 +148,26 @@
     toaster.toast?.({ category, title, description });
   }
 
+  // Copies text and returns whether it worked. The modern clipboard API needs HTTPS, which
+  // OctoPrint rarely has. While a dialog is open, the container must be inside it.
+  function copyText(text, container) {
+    const focused = document.activeElement;
+    const area = createElement("textarea", { class: "copy-source", readonly: true });
+    area.value = text;
+    container.append(area);
+    area.focus({ preventScroll: true });
+    area.setSelectionRange(0, text.length);
+    let isCopied = false;
+    try {
+      isCopied = document.execCommand("copy");
+    } catch (error) {
+      // The caller reports it.
+    }
+    area.remove();
+    focused?.focus({ preventScroll: true });
+    return isCopied;
+  }
+
   // Turns a rejected request into a message. Uploads reject with an array.
   function describeError(error) {
     const request = Array.isArray(error) ? error[0] : error;
@@ -276,7 +296,10 @@
     );
   }
 
+  // Locks the controls that the printer's state rules out. During a print, the style sheet
+  // also hides those marked with data-hidden-while-printing.
   function applyRequirements() {
+    document.body.classList.toggle("is-printing", isBusy());
     const isOperational = Boolean(state.flags.operational);
     const fulfilled = {
       operational: isOperational,
@@ -315,6 +338,7 @@
     formatDuration,
     formatSize,
     toast,
+    copyText,
     run,
     runWithFreshLogin,
     confirmAction,

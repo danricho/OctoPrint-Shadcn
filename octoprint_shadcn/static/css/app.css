@@ -824,6 +824,27 @@ body.is-webcam-fullscreen .webcam-job {
   font-variant-numeric: tabular-nums;
 }
 
+.feed-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 500;
+}
+
+/* During a print, cards that are locked shrink to their title. */
+
+.locked-note {
+  display: none;
+}
+
+.is-printing .locked-note {
+  display: block;
+}
+
+.is-printing [data-hidden-while-printing] {
+  display: none;
+}
+
 .changelog {
   font-size: 0.875rem;
 }
@@ -1053,6 +1074,11 @@ body.is-webcam-fullscreen .webcam-job {
   box-shadow: none;
 }
 
+/* The print job card on the same screen already names the file. */
+.gcode-expander .card > header > h2 {
+  display: none;
+}
+
 /* Dragging moves the drawing, so the frame leaves room to scroll the page beside it. */
 .gcode-frame {
   position: relative;
@@ -1110,9 +1136,42 @@ body.is-webcam-fullscreen .webcam-job {
 /* Terminal */
 
 /* The output fills the dialog, whatever its length. Basecoat measures the space that an
-   on-screen keyboard leaves. */
+   on-screen keyboard leaves. The title stays below the status bar of the phone. */
 #terminal-drawer > div {
-  height: min(90dvh, var(--_drawer-viewport-height, 100dvh) - 0.5rem);
+  height: min(
+    90dvh,
+    var(--_drawer-viewport-height, 100dvh) - env(safe-area-inset-top) - 0.5rem
+  );
+}
+
+#terminal-drawer > div > footer {
+  flex-direction: row;
+}
+
+#terminal-drawer > div > footer > .btn {
+  flex: 1 1 auto;
+}
+
+/* Holds text while it is copied. The font size keeps Safari from zooming in. */
+.copy-source {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  font-size: 1rem;
+}
+
+.terminal-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.terminal-options .switch-row {
+  margin-left: 0;
 }
 
 .terminal {
@@ -1127,6 +1186,37 @@ body.is-webcam-fullscreen .webcam-job {
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Phones held sideways. Browsers do not let a page lock the orientation, so a notice covers
+   it. Everything else is only made invisible, which keeps the screen and open dialogs.
+   The width tells a turned phone from an upright one with an open keyboard. */
+.rotate-notice {
+  display: none;
+}
+
+@media (orientation: landscape) and (min-width: 500px) {
+  body.is-phone:not(.is-webcam-fullscreen) > :not(.rotate-notice, .toaster) {
+    visibility: hidden !important;
+  }
+
+  body.is-phone:not(.is-webcam-fullscreen) dialog::backdrop {
+    display: none;
+  }
+
+  body.is-phone:not(.is-webcam-fullscreen) > .rotate-notice {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 1rem;
+    background: var(--background);
+    text-align: center;
+  }
 }
 
 .is-forbidden {

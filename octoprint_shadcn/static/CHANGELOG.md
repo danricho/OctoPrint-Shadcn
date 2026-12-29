@@ -2,6 +2,47 @@
 
 Newest version first. Version numbers match `pyproject.toml`.
 
+## 1.4.0 - 2026-12-29
+
+### Added
+
+- Feed modifiers card on the Control screen: changes the speed and flow in percent, also during a
+  print. Needs a printer with Marlin firmware.
+- Pause switch in the terminal: holds the output still, for example to find an answer. Sending a
+  command resumes it.
+- **Copy last 15 seconds** in the terminal: copies the latest lines, oldest first, without those that
+  are hidden. While paused, it copies the lines before the pause.
+- **Hide sent** and **Hide ok** switches in the terminal: hide everything that is sent to the printer,
+  and its plain confirmations. Remembered per device.
+- The Z offset can be read, changed and saved during a print. A change moves the nozzle right away,
+  after a warning, and is marked as not saved: it lasts until the printer is turned off, unless
+  you save it. If the printer does not report the new value, the card is locked until the print ends,
+  so that steps cannot add up unnoticed.
+- The state at the top of every screen includes the percentage while printing or paused.
+- The Status screen shows how much of the file has been printed, and its size.
+- Setting that turns off the pictures in the print history, in the standard interface under
+  **Settings > Shadcn UI**. They stay on by default.
+- Test builds show a **Test** badge next to the version on the More screen, and are offered the
+  release of the same version as an update.
+
+### Changed
+
+- The G-code viewer on the Status screen no longer repeats the file name.
+- While printing, the Move and Extruder cards shrink to their title, and the Motors off button is
+  hidden. They return when the print is paused or has ended.
+- The terminal shows the newest line first, and the command field is at the top. The on-screen
+  keyboard no longer covers it.
+- The Heaters card says that a tap on a heater changes its target.
+- During a print, temperature presets, **All off** and turning off a heater ask first.
+- A hot hotend no longer locks the printer power. The card warns about it, and **Turn off** asks with
+  the last known temperature. Both buttons stay locked during a print.
+- Phones show the page upright only. Held sideways, they ask to be turned. The full-screen video still
+  works both ways, and tablets are not affected.
+
+### Fixed
+
+- With the on-screen keyboard open, the title of the terminal could be behind the phone's status bar.
+
 ## 1.3.0 - 2026-12-27
 
 ### Added

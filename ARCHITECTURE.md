@@ -81,6 +81,7 @@ flowchart LR
 | `static/js/history.js`        | Print history below the files                                 |
 | `static/js/plugins.js`        | Plugin installation from a file through Plugin Manager        |
 | `static/js/settings.js`       | Z offset                                                      |
+| `static/js/feed.js`           | Speed and flow in percent                                     |
 | `static/js/power.js`          | Printer power through the TPLinkSmartplug plugin              |
 | `static/js/updates.js`        | Update notice and installation through Software Update        |
 | `static/js/changelog.js`      | Shows the changelog in a drawer                               |
@@ -122,7 +123,13 @@ Paths are relative to `octoprint_shadcn/`.
   mouse events it expects. This relies on internals that OctoPrint may change.
 - **Z offset through the terminal.** The page sends `M851` and finds the answer in the terminal
   lines of the push socket, so no code runs on the server for it. A new value is only stored with
-  `M500` after the printer has reported it back.
+  `M500` after the printer has reported it back. During a print the page sends the difference with
+  `M290` instead. The browser remembers that offset as temporary until it is stored, or until the
+  printer reports another one. It also remembers the last step until the printer reports its result.
+  Without that, the card stays locked for the rest of the print, because steps are relative and add up.
+- **Speed and flow through the terminal.** `feed.js` sends `M220` and `M221` and reads the answers the
+  same way. OctoPrint does not hand out these values. They are read when the card comes into sight,
+  not polled, to keep the serial line free during a print.
 - **Smart plugs through another plugin.** Accounts, protocols and firmware differences of the plugs
   stay in TPLinkSmartplug. The page only calls its API. That API does not check for a running
   print or a hot hotend, so the page does.

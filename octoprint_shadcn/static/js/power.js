@@ -22,39 +22,59 @@
     "turning off": "Turning off…",
   };
 
-  // Returns the latest reading of every hotend, or an empty list while it is unknown.
-  function getHotends() {
+  // Returns the latest reading that shows a hot or heating hotend, or null. Without a connection
+  // it is the last one from before.
+  function getHotReading() {
     const latest = state.temperatures[state.temperatures.length - 1];
-    if (!latest || !state.flags.operational) return [];
-    return Object.keys(latest)
+    const hotends = Object.keys(latest || {})
       .filter((key) => /^tool\d+$/.test(key) && typeof latest[key]?.actual === "number")
       .map((key) => latest[key]);
+    const temperature = Math.max(...hotends.map(({ actual }) => actual));
+    const isHeating = hotends.some(({ target }) => target > 0);
+    if (!isHeating && !(temperature >= safeTemperature)) return null;
+    return { temperature, isHeating, time: latest.time };
   }
 
   function isConnected() {
     return !state.flags.closedOrError;
   }
 
-  // Tells why the printer must stay connected and powered, or returns an empty text. Without
-  // a connection the temperature is unknown, so disconnecting has the same conditions.
-  function getSafetyReason() {
-    if (ui.isBusy() || state.flags.paused) return "Power stays on during a print.";
-    const hotends = getHotends();
-    if (hotends.some(({ target }) => target > 0)) {
-      return "Turn the hotend off before the power.";
-    }
-    const hottest = Math.max(...hotends.map(({ actual }) => actual));
-    if (hottest >= safeTemperature) {
-      return `The hotend must cool below ${safeTemperature} °C first, because its fan needs power.`;
-    }
-    return "";
+  function hasJob() {
+    return ui.isBusy() || Boolean(state.flags.paused);
   }
 
   // Tells why the power must stay on, or returns an empty text.
   function getLockReason() {
-    const reason = getSafetyReason();
-    if (reason || !isConnected()) return reason;
-    return "Disconnect the printer before turning it off.";
+    if (hasJob()) return "Power stays on during a print.";
+    return isConnected() ? "Disconnect the printer before turning it off." : "";
+  }
+
+  // Returns the text below the plugs. A hot hotend is only a warning.
+  function getMessage() {
+    if (!plugs.some((plug) => plug.state === "on")) return "";
+    const isHot = !hasJob() && state.flags.operational && getHotReading();
+    const warning = isHot ? "The hotend is hot, and its fan needs power." : "";
+    return [warning, getLockReason()].filter(Boolean).join(" ");
+  }
+
+  // Returns the title and text of the question before the power is cut.
+  function getQuestion(plug) {
+    const reading = getHotReading();
+    if (!reading) {
+      return {
+        title: `Turn off ${plug.label}?`,
+        text: "This cuts the printer's power. OctoPrint cannot see the temperature now, so make sure that the hotend has cooled down.",
+      };
+    }
+    const time = new Date(reading.time * 1000).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const heating = reading.isHeating ? " and its heater was on" : "";
+    return {
+      title: `Turn off ${plug.label} with a hot hotend?`,
+      text: `The hotend was at ${Math.round(reading.temperature)} °C${heating} at ${time}, the last time OctoPrint could see it. Without power its fan stops, and the heat can clog or damage the hotend.`,
+    };
   }
 
   function update() {
@@ -70,11 +90,11 @@
       if (plug.state === "unknown") label = "Check again";
       ui.setText(button, label);
       ui.setHidden(disconnectButton, !isOn || !isConnected());
-      disconnectButton.disabled = Boolean(getSafetyReason());
+      disconnectButton.disabled = hasJob();
       button.disabled =
         !["on", "off", "unknown"].includes(plug.state) || (isOn && Boolean(reason));
     });
-    const text = plugs.some((plug) => plug.state === "on") ? reason : "";
+    const text = getMessage();
     ui.setText(byId("power-message"), text);
     ui.setHidden(byId("power-message"), !text);
   }
@@ -201,8 +221,7 @@
   async function turnOff(plug) {
     if (getLockReason()) return;
     const isConfirmed = await ui.confirmAction({
-      title: `Turn off ${plug.label}?`,
-      text: "This cuts the printer's power. OctoPrint cannot see the temperature now, so make sure that the hotend has cooled down.",
+      ...getQuestion(plug),
       action: "Turn off",
       destructive: true,
     });

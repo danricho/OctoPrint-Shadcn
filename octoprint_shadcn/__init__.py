@@ -51,6 +51,15 @@ def fingerprint_files(root: Path) -> str:
     return digest.hexdigest()[:12]
 
 
+def split_version(version: str) -> tuple[str, bool]:
+    """Return the version without its test mark, and whether it is a test build.
+
+    Test builds are versioned like 1.4.0.dev202612290453, which is older than 1.4.0.
+    """
+    release, mark, _ = version.partition(".dev")
+    return release, bool(mark)
+
+
 def iterate_history(entries: dict[str, Any]) -> Iterator[PrintRecord]:
     """Yield the prints that OctoPrint has recorded for files, folder by folder."""
     for entry in entries.values():
@@ -86,7 +95,7 @@ class ShadcnPlugin(
 
     def get_settings_defaults(self) -> dict[str, Any]:
         """Return the default plugin settings."""
-        return {"default_mode": MODE_AUTO}
+        return {"default_mode": MODE_AUTO, "take_photos": True}
 
     # ~~ AssetPlugin
 
@@ -143,10 +152,12 @@ class ShadcnPlugin(
         OctoPrint caches the result across users, so nothing user-specific may be
         rendered here.
         """
+        version, is_test_build = split_version(self._plugin_version)
         return flask.make_response(
             flask.render_template(
                 "octoprint_shadcn_index.jinja2",
-                shadcn_version=self._plugin_version,
+                shadcn_version=version,
+                is_test_build=is_test_build,
                 github_url=GITHUB_URL,
                 asset_hash=fingerprint_files(PACKAGE_FOLDER),
                 has_gcode_viewer=self._has_plugin("gcodeviewer"),
@@ -247,13 +258,15 @@ class ShadcnPlugin(
 
     def get_update_information(self) -> dict[str, dict[str, Any]]:
         """Tell OctoPrint where to look for new releases and how to install them."""
+        version, is_test_build = split_version(self._plugin_version)
         return {
             self._identifier: {
                 "displayName": self._plugin_name,
-                "displayVersion": self._plugin_version,
+                "displayVersion": f"{version} (test build)" if is_test_build else version,
                 "type": "github_release",
                 "user": GITHUB_USER,
                 "repo": GITHUB_REPO,
+                # With the test mark, so that a test build is offered its own release.
                 "current": self._plugin_version,
                 # The zip attached to the release, whose tag is the version number.
                 "pip": (
@@ -288,6 +301,8 @@ class ShadcnPlugin(
 
     def _take_photo(self, print_id: int) -> None:
         """Take a picture of a print that has just ended, if a camera can do that."""
+        if not self._settings.get_boolean(["take_photos"]):
+            return
         if not self._settings.global_get_boolean(["webcam", "webcamEnabled"]):
             return
         try:

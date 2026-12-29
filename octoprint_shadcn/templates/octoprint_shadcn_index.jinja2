@@ -56,7 +56,8 @@
 
     <header class="app-header">
       <h1 id="printer-name">OctoPrint</h1>
-      <span class="badge" id="state-badge" data-variant="secondary" role="status">Loading</span>
+      {# Only the state is announced by screen readers, not every change of the percentage. #}
+      <span class="badge" id="state-badge" data-variant="secondary"><span id="state-text" role="status">Loading</span><span id="state-percent" hidden></span></span>
     </header>
 
     <div class="alert connection-alert" id="offline-alert" role="alert" hidden>
@@ -106,6 +107,7 @@
                 <div><dt>Elapsed</dt><dd id="job-elapsed">–</dd></div>
                 <div><dt>Remaining</dt><dd id="job-remaining">–</dd></div>
                 <div><dt>Height</dt><dd id="job-height">–</dd></div>
+                <div><dt>File</dt><dd id="job-file-progress">–</dd></div>
               </dl>
             </div>
             <div class="button-row" data-permission="PRINT">
@@ -125,7 +127,10 @@
       <!-- Temperatures -->
       <section class="view" data-view="temps" hidden>
         <article class="card" data-block="heaters" data-block-title="Heaters">
-          <header><h2>Heaters</h2></header>
+          <header>
+            <h2>Heaters</h2>
+            <p id="heater-hint" data-permission="CONTROL" hidden>Tap a heater to change its target</p>
+          </header>
           <section>
             <ul class="heater-list" id="heater-list"></ul>
             <p class="muted" id="heater-empty">Connect the printer to see temperatures.</p>
@@ -154,8 +159,11 @@
           <p class="notice" id="control-notice" role="status" hidden></p>
 
           <article class="card">
-            <header><h2>Move</h2></header>
-            <section class="stack">
+            <header>
+              <h2>Move</h2>
+              <p class="locked-note">Locked while printing</p>
+            </header>
+            <section class="stack" data-hidden-while-printing>
               <div class="segmented" role="radiogroup" aria-label="Distance in millimetres" id="jog-distance">
                 {% for distance in ["0.1", "1", "10", "100"] %}
                   <label><input type="radio" name="jog-distance" value="{{ distance }}" {% if distance == "10" %}checked{% endif %} /><span>{{ distance }}</span></label>
@@ -183,8 +191,11 @@
         </div>
 
         <article class="card" data-block="extruder" data-block-title="Extruder" data-permission="CONTROL">
-          <header><h2>Extruder</h2></header>
-          <section class="stack">
+          <header>
+            <h2>Extruder</h2>
+            <p class="locked-note">Locked while printing</p>
+          </header>
+          <section class="stack" data-hidden-while-printing>
             <div class="field-row">
               <div class="field" id="extrude-tool-field" hidden>
                 <label for="extrude-tool">Tool</label>
@@ -202,6 +213,28 @@
           </section>
         </article>
 
+        <article class="card" id="feed-card" data-block="feed" data-block-title="Feed modifiers" data-permission="CONTROL MONITOR_TERMINAL">
+          <header><h2>Feed modifiers</h2></header>
+          <section class="stack">
+            {% for name, label in [("speed", "Speed"), ("flow", "Flow")] %}
+              <div class="stack" role="group" aria-label="{{ label }}" data-feed="{{ name }}">
+                <div class="feed-title">
+                  <span>{{ label }}</span>
+                  <button type="button" class="btn" data-variant="ghost" data-size="sm" data-feed-reset disabled>Reset to 100%</button>
+                </div>
+                <div class="stepper">
+                  <button type="button" class="btn" data-variant="outline" data-feed-step="-10" aria-label="{{ label }} down by 10%" disabled>−10</button>
+                  <button type="button" class="btn" data-variant="outline" data-feed-step="-1" aria-label="{{ label }} down by 1%" disabled>−1</button>
+                  <output>–</output>
+                  <button type="button" class="btn" data-variant="outline" data-feed-step="1" aria-label="{{ label }} up by 1%" disabled>+1</button>
+                  <button type="button" class="btn" data-variant="outline" data-feed-step="10" aria-label="{{ label }} up by 10%" disabled>+10</button>
+                </div>
+              </div>
+            {% endfor %}
+            <p class="notice" id="feed-message" role="status" hidden></p>
+          </section>
+        </article>
+
         <article class="card" data-block="fan" data-block-title="Fan and motors" data-permission="CONTROL">
           <header><h2>Fan and motors</h2></header>
           <section class="stack">
@@ -213,7 +246,7 @@
               <button type="button" class="btn" data-variant="outline" id="fan-off" data-requires="operational">Fan off</button>
               <button type="button" class="btn" data-variant="outline" id="fan-set" data-requires="operational">Set fan</button>
             </div>
-            <button type="button" class="btn" data-variant="outline" id="motors-off" data-requires="no-job">Motors off</button>
+            <button type="button" class="btn" data-variant="outline" id="motors-off" data-requires="no-job" data-hidden-while-printing>Motors off</button>
           </section>
         </article>
       </section>
@@ -392,7 +425,7 @@
             <a class="btn" data-variant="secondary" href="{{ url_for('index') }}?ui=standard">Switch to standard interface</a>
           </section>
         </article>
-        <p class="muted centered" data-layout-end><a class="text-link" href="https://octoprint.org" target="_blank" rel="noopener">OctoPrint {{ version.display|e }}</a> · <a class="text-link" href="{{ github_url|e }}" target="_blank" rel="noopener">Shadcn UI {{ shadcn_version|e }}</a> · <button type="button" class="text-link" id="changelog-open">Changelog</button></p>
+        <p class="muted centered" data-layout-end><a class="text-link" href="https://octoprint.org" target="_blank" rel="noopener">OctoPrint {{ version.display|e }}</a> · <a class="text-link" href="{{ github_url|e }}" target="_blank" rel="noopener">Shadcn UI {{ shadcn_version|e }}</a>{% if is_test_build %} <span class="badge" data-variant="secondary">Test</span>{% endif %} · <button type="button" class="text-link" id="changelog-open">Changelog</button></p>
       </section>
     </main>
 
@@ -479,14 +512,20 @@
       <div>
         <header><h2 id="terminal-title">Terminal</h2></header>
         <div class="drawer-body stack">
-          <label class="switch-row"><input class="input" type="checkbox" role="switch" id="terminal-filter" checked /> Hide routine messages</label>
-          <pre class="terminal" id="terminal-output" tabindex="0" aria-label="Terminal output"></pre>
           <form class="toolbar" id="terminal-form" data-permission="CONTROL">
             <input class="input" type="text" id="terminal-command" placeholder="G-code command" aria-label="G-code command" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" />
             <button type="submit" class="btn" data-requires="operational">Send</button>
           </form>
+          <div class="terminal-options">
+            <label class="switch-row"><input class="input" type="checkbox" role="switch" id="terminal-pause" /> Pause</label>
+            <label class="switch-row"><input class="input" type="checkbox" role="switch" id="terminal-filter" checked /> Hide routine messages</label>
+            <label class="switch-row"><input class="input" type="checkbox" role="switch" id="terminal-hide-sent" /> Hide sent</label>
+            <label class="switch-row"><input class="input" type="checkbox" role="switch" id="terminal-hide-ok" /> Hide ok</label>
+          </div>
+          <pre class="terminal" id="terminal-output" tabindex="0" aria-label="Terminal output"></pre>
         </div>
         <footer>
+          <button type="button" class="btn" data-variant="outline" id="terminal-copy">Copy last 15 seconds</button>
           <button type="button" class="btn" data-variant="outline" id="terminal-close" autofocus>Close</button>
         </footer>
       </div>
@@ -635,6 +674,12 @@
       </form>
     </dialog>
 
+    <!-- Covers the page on phones held sideways, except for the full-screen video. -->
+    <div class="rotate-notice" role="status">
+      <p>Turn your phone upright.</p>
+      <p class="muted">Only the full-screen video also works sideways.</p>
+    </div>
+
     <div id="toaster" class="toaster" data-align="center" popover="manual"></div>
 
     <script>
@@ -662,7 +707,7 @@
     {% assets "js_client_core" %}
       <script src="{{ ASSET_URL }}"></script>
     {% endassets %}
-    {% for file in ["vendor/basecoat/basecoat.min.js", "vendor/basecoat/toast.min.js", "vendor/basecoat/drawer.min.js", "vendor/basecoat/range.min.js", "js/util.js", "js/layout.js", "js/webcam.js", "js/chart.js", "js/gcode.js", "js/files.js", "js/history.js", "js/plugins.js", "js/settings.js", "js/power.js", "js/updates.js", "js/changelog.js", "js/app.js"] %}
+    {% for file in ["vendor/basecoat/basecoat.min.js", "vendor/basecoat/toast.min.js", "vendor/basecoat/drawer.min.js", "vendor/basecoat/range.min.js", "js/util.js", "js/layout.js", "js/webcam.js", "js/chart.js", "js/gcode.js", "js/files.js", "js/history.js", "js/plugins.js", "js/settings.js", "js/feed.js", "js/power.js", "js/updates.js", "js/changelog.js", "js/app.js"] %}
       <script src="{{ url_for(asset, filename=file) }}?v={{ asset_hash }}"></script>
     {% endfor %}
   </body>

@@ -8,16 +8,17 @@ interface stays installed and is one tap away.
 
 ## Features
 
-- **Status:** progress, time left, current and total height, temperatures, live video, pause,
-  resume, cancel. The G-code viewer opens in an expander below the video.
-- **Temps:** heater targets, presets, live history chart.
-- **Control:** jog, home, extrude, fan, motors off. Live video stays pinned above the controls.
-  Movement is locked while printing.
+- **Status:** progress, time left, current and total height, printed and total file size,
+  temperatures, live video, pause, resume, cancel. The G-code viewer opens in an expander below the video.
+- **Temps:** heater targets, presets, live history chart. Turning heaters off and applying presets ask
+  first during a print.
+- **Control:** jog, home, extrude, speed and flow, fan, motors off. Live video stays pinned above the
+  controls. Movement is locked while printing, and its cards shrink to their title.
 - **G-code:** the current layer drawn live as it prints, with layer and progress sliders, pinch
   zoom, and the view options of the standard viewer.
 - **Files:** browse, search, upload, print, load, download, delete. Print history below the files.
 - **More:** updates and changelog of this plugin, printer power, printer connection with port and
-  baud rate, terminal, settings, system commands, login, interface switch.
+  baud rate, terminal with pause and copy, settings, system commands, login, interface switch.
 - **Settings:** Z offset of the bed probe, theme, layout, plugin installation from a zip.
 - **Your layout:** arrange the cards on the screens and in the settings under **More > Settings >
   Change layout**. A card can be in several places; when two of them are in sight, it shows in the
@@ -25,7 +26,8 @@ interface stays installed and is one tap away.
 - **Large windows:** two or three screens side by side, depending on the window size or your choice
   in the settings. Arrows at the sides, the bottom bar or a
   trackpad move by one screen.
-- **Full-screen video:** shows the print summary on top of the picture during a job.
+- **Full-screen video:** shows the print summary on top of the picture during a job. On phones, it is
+  the only part that also works sideways.
 
 Video supports MJPEG, HLS and WebRTC streams from cameras configured in OctoPrint. All styles,
 scripts and fonts are bundled, so a phone without internet access works too.
@@ -43,6 +45,10 @@ The pictures show sample data and a drawn camera image.
 |                                                        G-code                                                        |                                                         Files                                                         |
 | :------------------------------------------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------------------------------------: |
 | <img src="docs/screenshots/phone-gcode.png" width="240" alt="G-code screen drawing the current layer, dark theme" /> | <img src="docs/screenshots/phone-files.png" width="240" alt="Files screen with folders and thumbnails, dark theme" /> |
+
+|                                                                   Control during a print                                                                    |                                                                 Terminal                                                                 |
+| :---------------------------------------------------------------------------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------------------------------------------------------: |
+| <img src="docs/screenshots/phone-control-print.png" width="240" alt="Control screen during a print, with the locked cards shrunk and the feed modifiers" /> | <img src="docs/screenshots/phone-terminal.png" width="240" alt="Terminal with the command field at the top and the newest line first" /> |
 
 Full-screen video with the print summary:
 
@@ -117,9 +123,10 @@ appears when the [TPLinkSmartplug](https://github.com/jneilliii/OctoPrint-TPLink
 installed and set up, for users with that plugin's permission to control plugs.
 
 - The printer has to be disconnected before it can be turned off. **Disconnect** is next to **Turn
-  off** and locked during a print, while the hotend heats, and until the hotend has cooled below
-  50 °C, because its fan needs power. This applies to every plug in the list.
-- Without a connection to the printer, the temperature is unknown. Check it before turning off.
+  off**. Both are locked during a print. This applies to every plug in the list.
+- While the hotend heats or is at 50 °C or more, the card warns that its fan needs power. **Turn off**
+  then asks with the last known temperature and its time, because OctoPrint cannot see the
+  temperature without a connection.
 - Connecting after turning on follows the plug's **Auto Connect** setting in TPLinkSmartplug.
 - The computer that runs OctoPrint needs its own power supply, not one behind the plug.
 - Some newer Tapo firmware uses a login method (TPAP) that TPLinkSmartplug does not support yet.
@@ -136,7 +143,8 @@ below the files, **More** shows older ones. The log stays when a file is deleted
 - When a print ends, also a cancelled or failed one, the plugin takes a picture with the camera. Tap
   the print to see it large. This needs a **Snapshot URL** in OctoPrint's settings under **Classic
   Webcam**, or another camera plugin that can take snapshots. The latest 200 pictures are kept, for
-  users who may see the webcam.
+  users who may see the webcam. To turn this off, use **Settings > Shadcn UI** in the standard
+  interface. Pictures taken before that are kept.
 - The log is `data/octoprint_shadcn/prints.db` in OctoPrint's folder. The pictures are in `photos`
   next to it. Both are part of OctoPrint's backups.
 
@@ -148,8 +156,26 @@ the permissions to control the printer and to see the terminal.
 
 - A lower value moves the nozzle closer to the bed. Change it in small steps and watch the first
   layer, because a nozzle that is too low scrapes the bed.
-- A new value applies the next time the printer homes. It cannot be changed during a print.
+- Without a print, a new value applies the next time the printer homes.
+- During a print, **Apply** moves the nozzle right away (`M290`), after a warning. The new offset is
+  temporary: it also applies to the next prints, but the printer forgets it when it is turned off or
+  restarts, unless you tap **Save**. This needs firmware with babystepping that adds the step to the
+  probe offset.
+- If the printer does not report the new value after **Apply**, the nozzle may have moved anyway. The
+  card is then locked until the print ends, and shows the command that moves the nozzle back.
+- Saving during a print may pause it for a moment.
 - `M500` also saves any other settings that were changed in the printer but not saved yet.
+
+## Feed modifiers
+
+**Control > Feed modifiers** changes the speed (`M220`, 10 to 300%) and the flow (`M221`, 50 to 150%),
+also during a print. It needs a printer with Marlin firmware, and the permissions to control the
+printer and to see the terminal.
+
+- A new value is sent half a second after the last tap. The card then shows what the printer reports.
+- Changes made on the printer itself show when the card next comes into sight. The printer's own
+  screen may not follow changes made here.
+- The values are not saved in the printer. They return to 100% when it restarts.
 
 ## Limitations
 
@@ -168,8 +194,6 @@ the permissions to control the printer and to see the terminal.
 - **More smart plugs:** printer power through
   [PSU Control](https://github.com/kantlivelong/OctoPrint-PSUControl), which covers many other
   brands.
-- **Height adjustment during a print:** small steps with `M290` for printers that support it, next
-  to the Z offset in the settings.
 
 ## Development
 
@@ -181,6 +205,7 @@ npx prettier --check octoprint_shadcn/static
 
 There is no build step. See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and
 [CHANGELOG.md](octoprint_shadcn/static/CHANGELOG.md) for the changes in each version.
+[TEST-PLAN.md](TEST-PLAN.md) has the steps for testing a version by hand on a printer.
 
 ## AI assistance
 

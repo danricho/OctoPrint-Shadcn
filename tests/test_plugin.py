@@ -162,6 +162,34 @@ def test_update_check_points_to_release_zip() -> None:
     )
 
 
+def test_test_build_is_offered_its_release() -> None:
+    """A test build is named as such and counts as older than its release."""
+    version_check = pytest.importorskip(
+        "octoprint.plugins.softwareupdate.version_checks.github_release"
+    )
+    plugin = ShadcnPlugin()
+    plugin._identifier = "octoprint_shadcn"
+    plugin._plugin_name = "Shadcn UI"
+    for version, display, latest, is_current in (
+        ("1.4.0.dev202612290453", "1.4.0 (test build)", "1.4.0", False),
+        ("1.4.0.dev202612290453", "1.4.0 (test build)", "1.3.0", True),
+        ("1.4.0", "1.4.0", "1.4.0", True),
+    ):
+        plugin._plugin_version = version
+        check = plugin.get_update_information()["octoprint_shadcn"]
+        assert check["displayVersion"] == display
+        information = {
+            "local": {"value": check["current"]},
+            "remote": {"value": latest},
+        }
+        assert (
+            version_check._is_current(
+                information, "python", force_base=check.get("force_base", False)
+            )
+            is is_current
+        )
+
+
 def make_logging_plugin(folder: Path, entries: dict[str, Any]) -> ShadcnPlugin:
     """Return a plugin with a data folder, recorded files and collected messages."""
     plugin = ShadcnPlugin()
@@ -175,7 +203,9 @@ def make_logging_plugin(folder: Path, entries: dict[str, Any]) -> ShadcnPlugin:
         list_storage_entries=lambda: {"local": entries}
     )
     plugin.get_plugin_data_folder = lambda: str(folder)
-    plugin._settings = SimpleNamespace(global_get_boolean=lambda path: True)
+    plugin._settings = SimpleNamespace(
+        global_get_boolean=lambda path: True, get_boolean=lambda path: True
+    )
     return plugin
 
 
@@ -269,3 +299,19 @@ def test_prints_are_logged_and_served(
     assert app.test_client().get("/?limit=-1").json["prints"] == []
     is_allowed = False
     assert app.test_client().get("/?limit=4").status_code == 403
+
+
+def test_no_picture_when_turned_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The camera is left alone when the setting is off. It is on by default."""
+    plugin = ShadcnPlugin()
+    assert plugin.get_settings_defaults()["take_photos"] is True
+    plugin._settings = SimpleNamespace(
+        global_get_boolean=lambda path: True,
+        get_boolean=lambda path: path != ["take_photos"],
+    )
+    asked = []
+    monkeypatch.setattr(
+        octoprint_shadcn, "get_snapshot_webcam", lambda: asked.append(True)
+    )
+    plugin._take_photo(1)
+    assert asked == []
